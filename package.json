@@ -1,0 +1,32 @@
+{
+  "name": "plavist_server",
+  "version": "1.0.0",
+  "description": "This is the backend for plavist server for MVP version 1",
+  "main": "Server.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "nodemon Server.js",
+    "start": "node Server.js"
+  },
+  "author": "Maeskian Sumicha",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "bullmq": "^5.71.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.3.1",
+    "multer": "^2.1.1",
+    "nodemailer": "^8.0.3",
+    "ollama": "^0.6.3",
+    "pdf-parse": "^2.4.5",
+    "redis": "^5.11.0"
+  },
+  "devDependencies": {
+    "morgan": "^1.10.1",
+    "nodemon": "^3.1.14"
+  }
+}

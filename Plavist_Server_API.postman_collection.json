@@ -1,0 +1,1048 @@
+{
+  "info": {
+    "name": "Plavist Server API",
+    "description": "Complete API collection for Plavist HR Platform. Login first — the token is saved automatically to the collection variable `authToken`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api",
+      "type": "string"
+    },
+    {
+      "key": "authToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "companyId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jobId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "applicationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "questionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "interviewToken",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{authToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.token) {",
+                  "    pm.collectionVariables.set('authToken', json.data.token);",
+                  "    console.log('Token saved automatically');",
+                  "}",
+                  "if (json.data && json.data.user && json.data.user._id) {",
+                  "    pm.collectionVariables.set('userId', json.data.user._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Admin User\",\n  \"email\": \"admin@plavist.com\",\n  \"password\": \"Admin1234\",\n  \"role\": \"admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Verify Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@plavist.com\",\n  \"otp\": \"PASTE_OTP_FROM_REGISTER_RESPONSE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/verify-email",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "verify-email"]
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.token) {",
+                  "    pm.collectionVariables.set('authToken', json.data.token);",
+                  "    console.log('Token saved: ' + json.data.token.substring(0, 20) + '...');",
+                  "}",
+                  "if (json.data && json.data.user && json.data.user._id) {",
+                  "    pm.collectionVariables.set('userId', json.data.user._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@plavist.com\",\n  \"password\": \"Admin1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "logout"]
+            }
+          }
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@plavist.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/forgot-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "forgot-password"]
+            }
+          }
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@plavist.com\",\n  \"otp\": \"PASTE_OTP_HERE\",\n  \"newPassword\": \"NewAdmin1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/reset-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "reset-password"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "me"]
+            }
+          }
+        },
+        {
+          "name": "Get All Users (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["users"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "role", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get User by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete User",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company",
+      "item": [
+        {
+          "name": "Create Company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.company && json.data.company._id) {",
+                  "    pm.collectionVariables.set('companyId', json.data.company._id);",
+                  "    console.log('Company ID saved: ' + json.data.company._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Plavist Technologies\",\n  \"description\": \"An AI-powered HR tech company revolutionizing recruitment\",\n  \"industry\": \"Technology\",\n  \"size\": \"11-50\",\n  \"logo\": \"https://example.com/logo.png\",\n  \"socialMedia\": {\n    \"linkedin\": \"https://linkedin.com/company/plavist\",\n    \"x\": \"https://x.com/plavist\",\n    \"instagram\": \"https://instagram.com/plavist\"\n  },\n  \"location\": {\n    \"address\": \"123 Tech Park\",\n    \"city\": \"Bangalore\",\n    \"state\": \"Karnataka\",\n    \"zip\": \"560001\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/company",
+              "host": ["{{baseUrl}}"],
+              "path": ["company"]
+            }
+          }
+        },
+        {
+          "name": "Get All Companies (Public)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["company"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "size", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get My Company",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company/my",
+              "host": ["{{baseUrl}}"],
+              "path": ["company", "my"]
+            }
+          }
+        },
+        {
+          "name": "Get Company by ID",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company/{{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["company", "{{companyId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Company",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated company description — AI-powered HR platform\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/company/{{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["company", "{{companyId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Company",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company/{{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["company", "{{companyId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "Create Job (Manual)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.job && json.data.job._id) {",
+                  "    pm.collectionVariables.set('jobId', json.data.job._id);",
+                  "    console.log('Job ID saved: ' + json.data.job._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Senior Full Stack Developer\",\n  \"description\": \"We are looking for an experienced Full Stack Developer to join our engineering team. You will be responsible for building and maintaining web applications using React and Node.js. Strong understanding of MongoDB, REST APIs, and cloud deployment is required.\",\n  \"mode\": \"remote\",\n  \"workType\": \"full-time\",\n  \"experienceLevel\": \"senior-level\",\n  \"applicationDeadline\": \"2026-04-01T00:00:00.000Z\",\n  \"skills\": [\"javascript\", \"react\", \"nodejs\", \"mongodb\", \"express\", \"typescript\", \"aws\", \"docker\", \"git\"],\n  \"location\": {\n    \"address\": \"123 Tech Park\",\n    \"city\": \"Bangalore\",\n    \"state\": \"Karnataka\",\n    \"zip\": \"560001\"\n  },\n  \"salary\": 120000,\n  \"disclosed\": true,\n  \"equity\": 0.5,\n  \"status\": \"published\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/jobs/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "create"]
+            }
+          }
+        },
+        {
+          "name": "Create Job (AI)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.job && json.data.job._id) {",
+                  "    pm.collectionVariables.set('jobId', json.data.job._id);",
+                  "    console.log('Job ID saved: ' + json.data.job._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Backend Engineer\",\n  \"description\": \"We need a backend engineer proficient in Node.js, Express, and PostgreSQL to build scalable REST APIs for our fintech product.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/jobs/create/ai",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "create", "ai"]
+            }
+          }
+        },
+        {
+          "name": "Get All Jobs (Public)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "skills", "value": "", "disabled": true },
+                { "key": "experienceLevel", "value": "", "disabled": true },
+                { "key": "workType", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get My Jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/me?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "me"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Job by ID",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Job",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\",\n  \"salary\": 130000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Questions",
+      "item": [
+        {
+          "name": "Create Questions (AI Generated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.question && json.data.question._id) {",
+                  "    pm.collectionVariables.set('questionId', json.data.question._id);",
+                  "    console.log('Question ID saved: ' + json.data.question._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"{{jobId}}\",\n  \"difficulty\": \"mixed\",\n  \"experienceLevel\": \"senior\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/question",
+              "host": ["{{baseUrl}}"],
+              "path": ["question"]
+            }
+          }
+        },
+        {
+          "name": "Get All Questions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/question?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["question"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "jobId", "value": "", "disabled": true },
+                { "key": "difficulty", "value": "", "disabled": true },
+                { "key": "experienceLevel", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Questions by Job ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/question/job/{{jobId}}?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["question", "job", "{{jobId}}"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Question by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/question/{{questionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["question", "{{questionId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Question",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"difficulty\": \"hard\",\n  \"questions\": [\n    { \"question\": \"Explain event loop in Node.js\", \"difficulty\": \"hard\" },\n    { \"question\": \"What is closure in JavaScript?\", \"difficulty\": \"medium\" },\n    { \"question\": \"Explain MongoDB aggregation pipeline\", \"difficulty\": \"hard\" },\n    { \"question\": \"What is middleware in Express.js?\", \"difficulty\": \"easy\" },\n    { \"question\": \"Explain React virtual DOM\", \"difficulty\": \"medium\" }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/question/{{questionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["question", "{{questionId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Question",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/question/{{questionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["question", "{{questionId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Applications",
+      "item": [
+        {
+          "name": "Apply for Job (Public — Upload Resume)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.application && json.data.application._id) {",
+                  "    pm.collectionVariables.set('applicationId', json.data.application._id);",
+                  "    console.log('Application ID saved: ' + json.data.application._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "name", "value": "John Doe", "type": "text" },
+                {
+                  "key": "email",
+                  "value": "john.doe@example.com",
+                  "type": "text"
+                },
+                { "key": "phone", "value": "+919876543210", "type": "text" },
+                { "key": "jobId", "value": "{{jobId}}", "type": "text" },
+                {
+                  "key": "coverLetter",
+                  "value": "I am passionate about full-stack development and have 5 years of experience with React and Node.js.",
+                  "type": "text"
+                },
+                { "key": "resume", "type": "file", "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/application/apply",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "apply"]
+            },
+            "description": "Upload a PDF resume file in the 'resume' field. Set the file path in the 'src' of the resume form-data entry."
+          }
+        },
+        {
+          "name": "Get All Applications (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["application"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "experienceLevel", "value": "", "disabled": true },
+                { "key": "analysisResume", "value": "", "disabled": true },
+                { "key": "aiScore", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Applications for Job",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/job/{{jobId}}?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "job", "{{jobId}}"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Single Application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/{{applicationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "{{applicationId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Application Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"pending\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/application/{{applicationId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "{{applicationId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Shortlist Application (Auto-Schedules Interview)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// The shortlist response doesn't directly return the interview token.",
+                  "// Check your server logs or the interviews endpoint for the token.",
+                  "console.log('Application shortlisted — interview auto-scheduled.');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/{{applicationId}}/shortlist",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "{{applicationId}}", "shortlist"]
+            },
+            "description": "Shortlists the application AND automatically schedules an AI interview. Check server logs for the interview URL/token."
+          }
+        },
+        {
+          "name": "Delete Application",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/{{applicationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "{{applicationId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Interviews",
+      "item": [
+        {
+          "name": "Get All Interviews (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.length > 0 && json.data[0].token) {",
+                  "    pm.collectionVariables.set('interviewToken', json.data[0].token);",
+                  "    console.log('Interview token saved: ' + json.data[0].token.substring(0, 20) + '...');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "jobId", "value": "", "disabled": true },
+                { "key": "companyId", "value": "", "disabled": true },
+                { "key": "applicationId", "value": "", "disabled": true },
+                { "key": "search", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get My Interviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/my?jobId={{jobId}}&companyId={{companyId}}&page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "my"],
+              "query": [
+                { "key": "jobId", "value": "{{jobId}}" },
+                { "key": "companyId", "value": "{{companyId}}" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Start Interview (Candidate — No Auth)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/start/{{interviewToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "start", "{{interviewToken}}"]
+            },
+            "description": "Candidate hits this with the token from their email link. Returns the first question. No JWT needed."
+          }
+        },
+        {
+          "name": "Submit Answer (Candidate — No Auth)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answer\": \"The event loop is the mechanism that allows Node.js to perform non-blocking I/O operations despite JavaScript being single-threaded. It continuously checks the call stack and the callback queue. When the call stack is empty, it picks up callbacks from the queue and pushes them onto the stack for execution. This enables handling thousands of concurrent connections efficiently.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/interview/submit/{{interviewToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "submit", "{{interviewToken}}"]
+            },
+            "description": "Submit an answer for the current question. Call Start Interview first to see the question, then submit. Repeat for each question."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Candidates",
+      "item": [
+        {
+          "name": "Create Candidate Profile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/candidates/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates", "create"]
+            }
+          }
+        },
+        {
+          "name": "Get My Candidate Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates", "me"]
+            }
+          }
+        },
+        {
+          "name": "Get All Candidates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates"]
+            }
+          }
+        },
+        {
+          "name": "Get Candidate by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Candidate",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/candidates/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Candidate",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["candidates", "{{userId}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

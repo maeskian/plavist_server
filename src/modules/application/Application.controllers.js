@@ -1,0 +1,412 @@
+import {
+  sendSuccessRes,
+  sendErrorRes,
+  sendValidationRes,
+  sendPaginatedResponse,
+} from "../../utils/sendResponse.utils.js";
+import Jobs from "../../models/Jobs.js";
+import Application from "../../models/Application.js";
+import { Queue } from "bullmq";
+import { scheduleInterview } from "../interview/Interview.controllers.js";
+
+//redis-server $(brew --prefix)/etc/redis.conf
+const connection = { host: "127.0.0.1", port: 6379 };
+
+const aiResumeAnalysisQueue = new Queue("ai-resume-analysis", { connection });
+
+//Controller for applying to a job
+const publicApply = async (req, res) => {
+  try {
+    const { name, email, phone, coverLetter, jobId } = req.body;
+    if (!name || !email || !phone || !jobId) {
+      return sendValidationRes(
+        res,
+        null,
+        "Name, email, phone, and jobId are required",
+      );
+    }
+
+    if (!req.file) {
+      return sendValidationRes(res, null, "Resume file is required");
+    }
+
+    const existingJob = await Jobs.findOne({
+      _id: jobId,
+      status: "published",
+    });
+    if (!existingJob) {
+      return sendErrorRes(res, 404, null, "Job not found or not published");
+    }
+
+    if (
+      existingJob.applicationDeadline &&
+      new Date(existingJob.applicationDeadline) < new Date()
+    ) {
+      return sendErrorRes(res, 400, null, "Application deadline has passed");
+    }
+
+    const existing = await Application.findOne({
+      jobId: existingJob._id,
+      applicantEmail: email.toLowerCase(),
+    });
+    if (existing) {
+      return sendErrorRes(
+        res,
+        409,
+        null,
+        "You have already applied for this job",
+      );
+    }
+
+    const newApplication = new Application({
+      applicantName: name,
+      applicantEmail: email.toLowerCase(),
+      applicantPhoneNumber: phone,
+      resume: req.file.path,
+      coverLetter: coverLetter || "",
+      jobId: existingJob._id,
+      companyId: existingJob.companyId,
+      analysisResume: "pending",
+    });
+
+    await newApplication.save();
+
+    await Jobs.findByIdAndUpdate(existingJob._id, {
+      $inc: { totalApplicants: 1, views: 1 },
+    });
+
+    sendSuccessRes(res, 201, "Application submitted successfully", {
+      application: newApplication,
+    });
+
+    await aiResumeAnalysisQueue.add("analyze-resume", {
+      applicationId: newApplication._id,
+      resume: req.file.path,
+      jobId: existingJob._id,
+    });
+  } catch (error) {
+    console.error("Error in publicApply controller:", error);
+    sendErrorRes(res, 500, error, "Failed to submit application");
+  }
+};
+
+//Controller for getting all applications
+const getAllApplications = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      experienceLevel,
+      extractedSkills,
+      extractedExperience,
+      workType,
+      analysisResume,
+      aiScore,
+      jobRelevanceScore,
+      jobMatchScore,
+    } = req.query;
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+    if (search) {
+      filter.$or = [
+        { applicantName: { $regex: search, $options: "i" } },
+        { applicantEmail: { $regex: search, $options: "i" } },
+        { "jobId.title": { $regex: search, $options: "i" } },
+        { "companyId.name": { $regex: search, $options: "i" } },
+      ];
+    }
+    if (experienceLevel) {
+      filter.experienceLevel = experienceLevel;
+    }
+    if (extractedSkills) {
+      filter.extractedSkills = { $all: extractedSkills.split(",") };
+    }
+    if (extractedExperience) {
+      filter.extractedExperience = extractedExperience;
+    }
+    if (workType) {
+      filter.workType = workType;
+    }
+    if (analysisResume) {
+      filter.analysisResume = analysisResume;
+    }
+    if (aiScore) {
+      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
+    }
+    if (jobRelevanceScore) {
+      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
+        $gte: Number(jobRelevanceScore),
+      };
+    }
+    if (jobMatchScore) {
+      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
+        $gte: Number(jobMatchScore),
+      };
+    }
+
+    const applications = await Application.find(filter)
+      .populate("jobId", "title")
+      .populate("companyId", "name")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum);
+
+    const total = await Application.countDocuments(filter);
+
+    const totalPages = Math.ceil(total / limitNum);
+    const hasNextPage = pageNum < totalPages;
+    const hasPrevPage = pageNum > 1;
+
+    sendPaginatedResponse(
+      res,
+      applications,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage,
+        hasPrevPage,
+      },
+      "Applications fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getAllApplications controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch applications");
+  }
+};
+
+//Controller for getting my applications
+const getJobApplications = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      experienceLevel,
+      extractedSkills,
+      extractedExperience,
+      workType,
+      analysisResume,
+      aiScore,
+      jobRelevanceScore,
+      jobMatchScore,
+    } = req.query;
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = { jobId };
+
+    if (search) {
+      filter.$or = [
+        { applicantName: { $regex: search, $options: "i" } },
+        { applicantEmail: { $regex: search, $options: "i" } },
+        { "jobId.title": { $regex: search, $options: "i" } },
+        { "companyId.name": { $regex: search, $options: "i" } },
+      ];
+    }
+    if (experienceLevel) {
+      filter.experienceLevel = experienceLevel;
+    }
+    if (extractedSkills) {
+      filter.extractedSkills = { $all: extractedSkills.split(",") };
+    }
+    if (extractedExperience) {
+      filter.extractedExperience = extractedExperience;
+    }
+    if (workType) {
+      filter.workType = workType;
+    }
+    if (analysisResume) {
+      filter.analysisResume = analysisResume;
+    }
+    if (aiScore) {
+      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
+    }
+    if (jobRelevanceScore) {
+      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
+        $gte: Number(jobRelevanceScore),
+      };
+    }
+    if (jobMatchScore) {
+      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
+        $gte: Number(jobMatchScore),
+      };
+    }
+
+    const myJobs = await Application.find(filter)
+      .populate("jobId", "title")
+      .populate("companyId", "name")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum);
+
+    const total = await Application.countDocuments(filter);
+
+    const totalPages = Math.ceil(total / limitNum);
+    const hasNextPage = pageNum < totalPages;
+    const hasPrevPage = pageNum > 1;
+
+    sendPaginatedResponse(
+      res,
+      myJobs,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage,
+        hasPrevPage,
+      },
+      "My applications fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getJobApplications controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch my applications");
+  }
+};
+
+//Controller for starting an interview
+const getSingleApplication = async (req, res) => {
+  try {
+    const { applicationId } = req.params;
+    if (!applicationId) {
+      return sendValidationRes(res, 400, null, "Application ID is required");
+    }
+
+    const application = await Application.findById(applicationId)
+      .populate(
+        "jobId",
+        "title description requirements responsibilities department experienceLevel skills workType",
+      )
+      .populate("companyId", "name description");
+
+    if (!application) {
+      return sendErrorRes(res, 404, null, "Application not found");
+    }
+    sendSuccessRes(res, 200, "Application fetched successfully", application);
+  } catch (error) {
+    console.error("Error in getSingleApplication controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch application");
+  }
+};
+
+//Controller for updating an application status
+const updateApplicationStatus = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { applicationId } = req.params;
+    if (!applicationId) {
+      return sendValidationRes(res, 400, null, "Application ID is required");
+    }
+
+    const { status } = req.body;
+    if (!status) {
+      return sendValidationRes(res, 400, null, "Status is required");
+    }
+
+    const application = await Application.findOneAndUpdate(
+      { _id: applicationId },
+      { status },
+      { new: true },
+    );
+
+    if (!application) {
+      return sendErrorRes(res, 404, null, "Application not found");
+    }
+
+    sendSuccessRes(
+      res,
+      200,
+      "Application status updated successfully",
+      application,
+    );
+  } catch (error) {
+    console.error("Error in updateApplicationStatus controller:", error);
+    sendErrorRes(res, 500, error, "Failed to update application status");
+  }
+};
+
+//Controller for deleting an application
+const deleteApplication = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { applicationId } = req.params;
+    if (!applicationId) {
+      return sendValidationRes(res, 400, null, "Application ID is required");
+    }
+
+    const application = await Application.findOneAndDelete({
+      _id: applicationId,
+    });
+    if (!application) {
+      return sendErrorRes(res, 404, null, "Application not found");
+    }
+    sendSuccessRes(res, 200, "Application deleted successfully");
+  } catch (error) {
+    console.error("Error in deleteApplication controller:", error);
+    sendErrorRes(res, 500, error, "Failed to delete application");
+  }
+};
+
+//Controller for shortlisting an application - Bulk or Single
+const shortlistApplication = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { applicationId } = req.params;
+    if (!applicationId) {
+      return sendValidationRes(res, 400, null, "Application ID is required");
+    }
+
+    const application = await Application.findOneAndUpdate(
+      { _id: applicationId },
+      { status: "shortlisted" },
+      { new: true },
+    );
+    if (!application) {
+      return sendErrorRes(
+        res,
+        404,
+        null,
+        "Application not found or not authorized",
+      );
+    }
+    const scheduledInterview = await scheduleInterview(applicationId);
+    if (!scheduledInterview.success) {
+      console.error(
+        "Error scheduling interview after shortlisting application:",
+        scheduledInterview.error,
+      );
+    }
+
+    sendSuccessRes(
+      res,
+      200,
+      "Application shortlisted successfully",
+      application,
+    );
+
+    //
+  } catch (error) {
+    console.error("Error in shortlistApplication controller:", error);
+    sendErrorRes(res, 500, error, "Failed to shortlist application");
+  }
+};
+
+export {
+  publicApply,
+  getAllApplications,
+  getJobApplications,
+  getSingleApplication,
+  updateApplicationStatus,
+  deleteApplication,
+  shortlistApplication,
+};

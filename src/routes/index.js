@@ -1,0 +1,22 @@
+import express from "express";
+import authRoutes from "../modules/auth/Auth.routes.js";
+import userRoutes from "../modules/users/User.routes.js";
+import candidateRoutes from "../modules/candiate/Candiate.routes.js";
+import interviewRoutes from "../modules/interview/Interview.routes.js";
+import jobsRoutes from "../modules/jobs/Jobs.routes.js";
+import questionRoutes from "../modules/question/Question.routes.js";
+import applicationRoutes from "../modules/application/Application.routes.js";
+import companyRoutes from "../modules/company/Company.routes.js";
+
+const router = express.Router();
+
+router.use("/auth", authRoutes);
+router.use("/users", userRoutes);
+router.use("/candidates", candidateRoutes);
+router.use("/interview", interviewRoutes);
+router.use("/jobs", jobsRoutes);
+router.use("/question", questionRoutes);
+router.use("/application", applicationRoutes);
+router.use("/company", companyRoutes);
+
+export default router;

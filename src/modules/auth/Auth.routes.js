@@ -1,0 +1,32 @@
+import { Router } from "express";
+import verifyToken from "../../middlewares/verifyToken.middleware.js";
+import {
+  register,
+  login,
+  logout,
+  verifyEmail,
+  forgotPassword,
+  resetPassword,
+} from "./Auth.controllers.js";
+
+const router = Router();
+
+//Register Route
+router.post("/register", register);
+
+//Login Route
+router.post("/login", login);
+
+//Logout Route
+router.post("/logout", verifyToken, logout);
+
+//EmailVerification Route
+router.post("/verify-email", verifyEmail);
+
+//Forgot Password Route
+router.post("/forgot-password", forgotPassword);
+
+//Reset Password Route
+router.post("/reset-password", resetPassword);
+
+export default router;
