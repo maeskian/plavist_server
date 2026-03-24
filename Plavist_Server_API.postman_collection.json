@@ -911,7 +911,7 @@
           }
         },
         {
-          "name": "Start Interview (Candidate — No Auth)",
+          "name": "Start Interview (AI Greeting + First Question)",
           "request": {
             "auth": { "type": "noauth" },
             "method": "GET",
@@ -921,11 +921,11 @@
               "host": ["{{baseUrl}}"],
               "path": ["interview", "start", "{{interviewToken}}"]
             },
-            "description": "Candidate hits this with the token from their email link. Returns the first question. No JWT needed."
+            "description": "Candidate hits this with the token from their email link. AI analyses the job + applicant data, sends a greeting and the first question. No JWT needed."
           }
         },
         {
-          "name": "Submit Answer (Candidate — No Auth)",
+          "name": "Send Answer (Conversation — No Auth)",
           "request": {
             "auth": { "type": "noauth" },
             "method": "POST",
@@ -937,14 +937,100 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"answer\": \"The event loop is the mechanism that allows Node.js to perform non-blocking I/O operations despite JavaScript being single-threaded. It continuously checks the call stack and the callback queue. When the call stack is empty, it picks up callbacks from the queue and pushes them onto the stack for execution. This enables handling thousands of concurrent connections efficiently.\"\n}"
+              "raw": "{\n  \"message\": \"The event loop is the mechanism that allows Node.js to perform non-blocking I/O operations despite JavaScript being single-threaded. It continuously checks the call stack and the callback queue, enabling handling thousands of concurrent connections efficiently.\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/interview/submit/{{interviewToken}}",
+              "raw": "{{baseUrl}}/interview/conversation/{{interviewToken}}",
               "host": ["{{baseUrl}}"],
-              "path": ["interview", "submit", "{{interviewToken}}"]
+              "path": ["interview", "conversation", "{{interviewToken}}"]
             },
-            "description": "Submit an answer for the current question. Call Start Interview first to see the question, then submit. Repeat for each question."
+            "description": "Send a candidate answer. AI evaluates the answer and responds with the next question, a follow-up, or ends the interview. Repeat until interview ends."
+          }
+        },
+        {
+          "name": "End Interview (Manual — No Auth)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/end/{{interviewToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "end", "{{interviewToken}}"]
+            },
+            "description": "Manually end the interview. Queues the final AI analysis, sends a completion email to the candidate, and returns time taken."
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Settings",
+      "item": [
+        {
+          "name": "Get AI Settings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["ai-settings"]
+            },
+            "description": "Get the AI settings for the logged-in user's company. Returns null with usingDefaults: true if no custom settings saved yet."
+          }
+        },
+        {
+          "name": "Save AI Settings (Create / Update)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"interview\": {\n    \"maxQuestions\": 5,\n    \"timeLimitMinutes\": 30,\n    \"difficulty\": \"mixed\",\n    \"behaviour\": \"professional and encouraging\",\n    \"customPrompt\": \"\",\n    \"followUpEnabled\": true,\n    \"maxFollowUps\": 1\n  },\n  \"resumeAnalyser\": {\n    \"strictness\": \"moderate\",\n    \"minimumMatchScore\": 40,\n    \"customPrompt\": \"\"\n  },\n  \"finalAnalyser\": {\n    \"autoReject\": true,\n    \"autoRejectThreshold\": 30,\n    \"autoShortlistThreshold\": 70,\n    \"customPrompt\": \"\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["ai-settings"]
+            },
+            "description": "Create or update AI settings for the company. You can send any combination of the three sections: interview, resumeAnalyser, finalAnalyser."
+          }
+        },
+        {
+          "name": "Delete AI Settings (Revert to Defaults)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["ai-settings"]
+            },
+            "description": "Delete custom AI settings — the system will use defaults for everything."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Skills",
+      "item": [
+        {
+          "name": "Get All Skills",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/skills",
+              "host": ["{{baseUrl}}"],
+              "path": ["skills"]
+            },
+            "description": "Get all available skills from the platform (derived from the Jobs model enum). Public — no auth required."
           }
         }
       ]

@@ -5,7 +5,8 @@ import {
   getAllInterviews,
   getMyInterviews,
   startInterview,
-  submitAnswer,
+  handleInterviewConversation,
+  endInterview,
 } from "./Interview.controllers.js";
 
 const router = Router();
@@ -21,10 +22,13 @@ router.get(
   getAllInterviews,
 );
 
-//Start an Interview (candidate uses interview token, no JWT needed)
+//Start an Interview — AI greeting + first question (no JWT needed)
 router.get("/start/:token", startInterview);
 
-//Submit an Answer (candidate uses interview token, no JWT needed)
-router.post("/submit/:token", submitAnswer);
+//Candidate sends an answer — AI evaluates and responds (no JWT needed)
+router.post("/conversation/:token", handleInterviewConversation);
+
+//End Interview manually (no JWT needed)
+router.post("/end/:token", endInterview);
 
 export default router;

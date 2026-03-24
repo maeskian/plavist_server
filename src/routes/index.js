@@ -7,6 +7,8 @@ import jobsRoutes from "../modules/jobs/Jobs.routes.js";
 import questionRoutes from "../modules/question/Question.routes.js";
 import applicationRoutes from "../modules/application/Application.routes.js";
 import companyRoutes from "../modules/company/Company.routes.js";
+import aiSettingsRoutes from "../modules/settings/AiSettings.routes.js";
+import skillsRoutes from "../modules/extra/skill.routes.js";
 
 const router = express.Router();
 
@@ -18,5 +20,7 @@ router.use("/jobs", jobsRoutes);
 router.use("/question", questionRoutes);
 router.use("/application", applicationRoutes);
 router.use("/company", companyRoutes);
+router.use("/ai-settings", aiSettingsRoutes);
+router.use("/skills", skillsRoutes);
 
 export default router;

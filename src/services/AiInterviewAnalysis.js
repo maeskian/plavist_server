@@ -1,17 +1,27 @@
 import { Ollama } from "ollama";
+import Application from "../models/Application.js";
+import Interview from "../models/Interview.js";
+import Jobs from "../models/Jobs.js";
 const ollama = new Ollama();
 
 /**
  * Generates feedback for a single interview answer.
  * Called after each answer submission (background worker).
  */
-export const generateAnswerFeedback = async (
-  question,
-  answer,
-  jobTitle,
-  experienceLevel,
-) => {
+export const generateAnswerFeedback = async ({
+  jobId,
+  applicationId,
+  interviewId,
+  messages,
+}) => {
+  console.log("Generating feedback for candidate answer using Ollama...");
+
   try {
+    const existingJob = await Jobs.findById(jobId);
+    const existingApplication = await Application.findById(applicationId);
+    const existingInterview = await Interview.findById(interviewId);
+    const message = messages[messages.length - 1];
+
     const prompt = `You are an expert technical interviewer evaluating a candidate's answer.
 
 Job Title: ${jobTitle}

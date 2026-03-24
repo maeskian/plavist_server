@@ -9,12 +9,21 @@ import {
   getJobById,
   updateJob,
   deleteJob,
+  jobsStats,
+  singleJobStat,
 } from "./Jobs.controllers.js";
 
 const router = Router();
 
 //Get Jobs Route (public)
 router.get("/", getJobs);
+
+router.get(
+  "/stats",
+  verifyToken,
+  verifyRole("super-admin", "admin"),
+  jobsStats,
+);
 
 //Get Jobs created by me
 router.get("/me", verifyToken, verifyRole("super-admin", "admin"), getMyJobs);
@@ -47,6 +56,13 @@ router.delete(
   verifyToken,
   verifyRole("super-admin", "admin"),
   deleteJob,
+);
+
+router.get(
+  "/:id/stats",
+  verifyToken,
+  verifyRole("super-admin", "admin"),
+  singleJobStat,
 );
 
 export default router;

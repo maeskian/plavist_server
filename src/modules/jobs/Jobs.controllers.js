@@ -8,6 +8,8 @@ import {
   sendValidationRes,
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
+import Application from "../../models/Application.js";
+import mongoose from "mongoose";
 
 //Controller for creating a job manually
 const createJob = async (req, res) => {
@@ -338,6 +340,129 @@ const deleteJob = async (req, res) => {
   }
 };
 
+//Get Job Stats - Number of Total Appplications, Pending Applications, SHortlisted application, AI Interview Done
+const singleJobStat = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    if (!id) {
+      return sendErrorRes(res, 400, null, "Job ID is required");
+    }
+
+    const job = await Jobs.findById({ _id: id, createdBy: userId });
+    if (!job) {
+      return sendErrorRes(res, 404, null, "Job not found");
+    }
+
+    //this aggregation will give us total applications, pending applications, shortlisted applications and ai interviews done for a particular job
+    const statsAgg = await Application.aggregate([
+      //Here $match is used to filter applications for the particular jobId
+      { $match: { jobId: new mongoose.Types.ObjectId(id) } },
+
+      //Here we are grouping the applications and calculating the total applications, pending applications, shortlisted applications and ai interviews done using $sum and $cond
+      {
+        $group: {
+          //_id : null means we are grouping all the applications together, we can also group by jobId if we want stats for multiple jobs in one go
+          _id: null,
+          totalApplications: { $sum: 1 },
+          pendingApplications: {
+            $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+          },
+          shortlistedApplications: {
+            $sum: { $cond: [{ $eq: ["$status", "shortlisted"] }, 1, 0] },
+          },
+          aiInterviewsDone: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_interview_complete"] }, 1, 0],
+            },
+          },
+          ai_shortlisted: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_shortlisted"] }, 1, 0],
+            },
+          },
+          ai_rejected: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_rejected"] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalApplications: 0,
+      pendingApplications: 0,
+      shortlistedApplications: 0,
+      ai_shortlisted: 0,
+      ai_rejected: 0,
+    };
+
+    sendSuccessRes(res, 200, "Job stats fetched successfully", stats);
+  } catch (error) {
+    console.log("Error while getting Single Job Stat:", error);
+    return sendErrorRes(res, 500, error, "Failed to get job stats");
+  }
+};
+
+//Get Stats for all Jobs created by me - Total Jobs, Total Published Jobs, Total Draft Jobs, Total Closed Jobs, Total Paused Jobs
+const jobsStats = async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const statsAgg = await Jobs.aggregate([
+      {
+        $match: {
+          createdBy: new mongoose.Types.ObjectId(userId),
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalJobs: { $sum: 1 },
+
+          totalPublishedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "published"] }, 1, 0],
+            },
+          },
+
+          totalDraftJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "draft"] }, 1, 0],
+            },
+          },
+
+          totalClosedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "closed"] }, 1, 0],
+            },
+          },
+
+          totalPausedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "paused"] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalJobs: 0,
+      totalPublishedJobs: 0,
+      totalDraftJobs: 0,
+      totalClosedJobs: 0,
+      totalPausedJobs: 0,
+    };
+
+    return sendSuccessRes(res, 200, "Jobs stats fetched successfully", stats);
+  } catch (error) {
+    console.log("Error while getting all Jobs Stats: ", error);
+    return sendErrorRes(res, 500, error, "Failed to get jobs stats");
+  }
+};
+
 export {
   createJob,
   createJobWithAI,
@@ -346,4 +471,6 @@ export {
   getJobById,
   updateJob,
   deleteJob,
+  singleJobStat,
+  jobsStats,
 };

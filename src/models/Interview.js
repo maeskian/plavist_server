@@ -32,38 +32,13 @@ const interviewSchema = new Schema(
       unique: true,
       default: () => crypto.randomBytes(32).toString("hex"),
     },
-    questions: [
-      {
-        question: { type: String, required: true },
-        difficulty: {
-          type: String,
-          enum: ["easy", "medium", "hard"],
-        },
-      },
-    ],
-    answers: [
-      {
-        questionIndex: { type: Number, required: true },
-        question: { type: String, required: true },
-        answer: { type: String, default: "" },
-        answeredAt: { type: Date, default: Date.now },
-      },
-    ],
-    feedbackPerQuestion: [
-      {
-        questionIndex: { type: Number, required: true },
-        feedback: { type: String, default: "" },
-      },
-    ],
-    currentQuestionIndex: {
-      type: Number,
-      default: 0,
-    },
     status: {
       type: String,
       enum: ["pending", "in_progress", "completed", "analyzed"],
       default: "pending",
     },
+    timeLimitMinutes: { type: Number, default: 30 },
+    questionsAsked: { type: Number, default: 0 },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
     aiAnalysis: {

@@ -2,6 +2,7 @@ import app from "./src/app.js";
 import ConnectDB from "./src/config/ConnectDB.js";
 import "./src/queue/AiResumeAnalysisQueue.js";
 import "./src/queue/AiAnswerAnalysisQueue.js";
+import "./src/queue/AiFinalAnalysisQueue.js";
 import dotenv from "dotenv";
 
 //redis-server $(brew --prefix)/etc/redis.conf
