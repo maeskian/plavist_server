@@ -7,6 +7,7 @@ import {
   getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
+  generateTTSAudio,
 } from "./Interview.controllers.js";
 
 const router = Router();
@@ -30,5 +31,8 @@ router.post("/conversation/:token", handleInterviewConversation);
 
 //End Interview manually (no JWT needed)
 router.post("/end/:token", endInterview);
+
+// Generate TTS audio for AI response via Murf.ai (no JWT needed, validated by interview token)
+router.post("/tts/:token", generateTTSAudio);
 
 export default router;

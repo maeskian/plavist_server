@@ -726,6 +726,79 @@ const endInterview = async (req, res) => {
   }
 };
 
+// Controller to generate TTS audio via Murf.ai and pipe it back to the client
+const generateTTSAudio = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { text } = req.body;
+
+    if (!text?.trim()) {
+      return sendErrorRes(res, 400, null, "Text is required for TTS");
+    }
+
+    const interview = await Interview.findOne({ token });
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview session not found");
+    }
+
+    if (!["in_progress", "pending"].includes(interview.status)) {
+      return sendErrorRes(res, 410, null, "This interview session has ended");
+    }
+
+    if (!process.env.MURF_API_KEY) {
+      return sendErrorRes(
+        res,
+        503,
+        null,
+        "TTS service not configured — add MURF_API_KEY to .env",
+      );
+    }
+
+    const voiceId = process.env.MURF_VOICE_ID || "Matthew";
+    // Truncate to keep latency reasonable; Murf.ai has a character limit
+    const safeText = text.trim().substring(0, 3000);
+
+    const murfRes = await fetch("https://global.api.murf.ai/v1/speech/stream", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": process.env.MURF_API_KEY,
+      },
+      body: JSON.stringify({
+        voiceId,
+        text: safeText,
+        locale: "en-US",
+        model: "FALCON",
+        format: "MP3",
+        sampleRate: 24000,
+        channelType: "MONO",
+      }),
+    });
+
+    if (!murfRes.ok) {
+      const errBody = await murfRes.text();
+      console.error("[TTS] Murf.ai error:", murfRes.status, errBody);
+      return sendErrorRes(
+        res,
+        502,
+        null,
+        "TTS generation failed — check MURF_API_KEY and MURF_VOICE_ID",
+      );
+    }
+
+    // /speech/stream returns raw audio bytes directly — no JSON wrapper
+    const audioBuffer = await murfRes.arrayBuffer();
+
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Length", audioBuffer.byteLength);
+    res.setHeader("Cache-Control", "no-cache");
+    res.send(Buffer.from(audioBuffer));
+  } catch (error) {
+    console.error("Error in generateTTSAudio controller:", error);
+    sendErrorRes(res, 500, error, "Failed to generate TTS audio");
+  }
+};
+
 export {
   scheduleInterview,
   getAllInterviews,
@@ -733,4 +806,5 @@ export {
   getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
+  generateTTSAudio,
 };
