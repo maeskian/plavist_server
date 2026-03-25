@@ -4,7 +4,7 @@ import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   getAllInterviews,
   getMyInterviews,
-  startInterview,
+  getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
 } from "./Interview.controllers.js";
@@ -22,10 +22,10 @@ router.get(
   getAllInterviews,
 );
 
-//Start an Interview — AI greeting + first question (no JWT needed)
-router.get("/start/:token", startInterview);
+//Get interview details for a candidate-facing token (no JWT needed)
+router.get("/:token", getInterviewDetailsByToken);
 
-//Candidate sends an answer — AI evaluates and responds (no JWT needed)
+//Single interview endpoint — start, converse, or resume (no JWT needed)
 router.post("/conversation/:token", handleInterviewConversation);
 
 //End Interview manually (no JWT needed)

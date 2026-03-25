@@ -1,5 +1,34 @@
 import { Schema, model } from "mongoose";
 
+const DEFAULT_INTERVIEW_SETTINGS = {
+  maxQuestions: 5,
+  timeLimitMinutes: 30,
+  difficulty: "mixed",
+  behaviour: "professional and encouraging",
+  customPrompt: "",
+  followUpEnabled: true,
+  maxFollowUps: 1,
+};
+
+const DEFAULT_RESUME_ANALYSER_SETTINGS = {
+  strictness: "moderate",
+  minimumMatchScore: 40,
+  customPrompt: "",
+};
+
+const DEFAULT_FINAL_ANALYSER_SETTINGS = {
+  autoReject: true,
+  autoRejectThreshold: 30,
+  autoShortlistThreshold: 70,
+  customPrompt: "",
+};
+
+const DEFAULT_AI_SETTINGS = {
+  interview: DEFAULT_INTERVIEW_SETTINGS,
+  resumeAnalyser: DEFAULT_RESUME_ANALYSER_SETTINGS,
+  finalAnalyser: DEFAULT_FINAL_ANALYSER_SETTINGS,
+};
+
 const aiSettingsSchema = new Schema(
   {
     companyId: {
@@ -17,36 +46,36 @@ const aiSettingsSchema = new Schema(
     interview: {
       maxQuestions: {
         type: Number,
-        default: 5,
+        default: DEFAULT_INTERVIEW_SETTINGS.maxQuestions,
         min: 1,
         max: 20,
       },
       timeLimitMinutes: {
         type: Number,
-        default: 30,
+        default: DEFAULT_INTERVIEW_SETTINGS.timeLimitMinutes,
         min: 5,
         max: 120,
       },
       difficulty: {
         type: String,
         enum: ["easy", "medium", "hard", "mixed"],
-        default: "mixed",
+        default: DEFAULT_INTERVIEW_SETTINGS.difficulty,
       },
       behaviour: {
         type: String,
-        default: "professional and encouraging",
+        default: DEFAULT_INTERVIEW_SETTINGS.behaviour,
       },
       customPrompt: {
         type: String,
-        default: "",
+        default: DEFAULT_INTERVIEW_SETTINGS.customPrompt,
       },
       followUpEnabled: {
         type: Boolean,
-        default: true,
+        default: DEFAULT_INTERVIEW_SETTINGS.followUpEnabled,
       },
       maxFollowUps: {
         type: Number,
-        default: 1,
+        default: DEFAULT_INTERVIEW_SETTINGS.maxFollowUps,
         min: 0,
         max: 3,
       },
@@ -57,17 +86,17 @@ const aiSettingsSchema = new Schema(
       strictness: {
         type: String,
         enum: ["lenient", "moderate", "strict"],
-        default: "moderate",
+        default: DEFAULT_RESUME_ANALYSER_SETTINGS.strictness,
       },
       minimumMatchScore: {
         type: Number,
-        default: 40,
+        default: DEFAULT_RESUME_ANALYSER_SETTINGS.minimumMatchScore,
         min: 0,
         max: 100,
       },
       customPrompt: {
         type: String,
-        default: "",
+        default: DEFAULT_RESUME_ANALYSER_SETTINGS.customPrompt,
       },
     },
 
@@ -75,23 +104,23 @@ const aiSettingsSchema = new Schema(
     finalAnalyser: {
       autoReject: {
         type: Boolean,
-        default: true,
+        default: DEFAULT_FINAL_ANALYSER_SETTINGS.autoReject,
       },
       autoRejectThreshold: {
         type: Number,
-        default: 30,
+        default: DEFAULT_FINAL_ANALYSER_SETTINGS.autoRejectThreshold,
         min: 0,
         max: 100,
       },
       autoShortlistThreshold: {
         type: Number,
-        default: 70,
+        default: DEFAULT_FINAL_ANALYSER_SETTINGS.autoShortlistThreshold,
         min: 0,
         max: 100,
       },
       customPrompt: {
         type: String,
-        default: "",
+        default: DEFAULT_FINAL_ANALYSER_SETTINGS.customPrompt,
       },
     },
   },
@@ -102,4 +131,11 @@ const aiSettingsSchema = new Schema(
 aiSettingsSchema.index({ companyId: 1 }, { unique: true });
 
 const AiSettings = model("AiSettings", aiSettingsSchema);
+
+export {
+  DEFAULT_AI_SETTINGS,
+  DEFAULT_INTERVIEW_SETTINGS,
+  DEFAULT_RESUME_ANALYSER_SETTINGS,
+  DEFAULT_FINAL_ANALYSER_SETTINGS,
+};
 export default AiSettings;

@@ -911,17 +911,26 @@
           }
         },
         {
-          "name": "Start Interview (AI Greeting + First Question)",
+          "name": "Start Interview (No message — First call)",
           "request": {
             "auth": { "type": "noauth" },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/interview/start/{{interviewToken}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["interview", "start", "{{interviewToken}}"]
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
             },
-            "description": "Candidate hits this with the token from their email link. AI analyses the job + applicant data, sends a greeting and the first question. No JWT needed."
+            "url": {
+              "raw": "{{baseUrl}}/interview/conversation/{{interviewToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "conversation", "{{interviewToken}}"]
+            },
+            "description": "First call — send empty body or no message. AI starts the interview with a greeting and asks the first question. No JWT needed."
           }
         },
         {
@@ -944,7 +953,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["interview", "conversation", "{{interviewToken}}"]
             },
-            "description": "Send a candidate answer. AI evaluates the answer and responds with the next question, a follow-up, or ends the interview. Repeat until interview ends."
+            "description": "Subsequent calls — send candidate's answer in message. AI evaluates and responds with next question, follow-up, or ends the interview. Same endpoint as start."
           }
         },
         {

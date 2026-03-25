@@ -1,4 +1,4 @@
-import AiSettings from "../../models/AiSettings.js";
+import AiSettings, { DEFAULT_AI_SETTINGS } from "../../models/AiSettings.js";
 import Company from "../../models/Company.js";
 import {
   sendSuccessRes,
@@ -21,7 +21,7 @@ const getAiSettings = async (req, res) => {
     // Return defaults if no settings saved yet
     if (!settings) {
       return sendSuccessRes(res, 200, "Using default AI settings", {
-        settings: null,
+        settings: DEFAULT_AI_SETTINGS,
         usingDefaults: true,
       });
     }
