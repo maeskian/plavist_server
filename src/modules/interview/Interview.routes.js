@@ -10,6 +10,7 @@ import {
   getCompanyInterviews,
   getInterviewStats,
   getInterviewStatsAdmin,
+  getInterviewById,
 } from "./Interview.controllers.js";
 
 const router = Router();
@@ -36,6 +37,14 @@ router.get(
   getAllInterviews,
 );
 
+// Get interview detail by ID (admin, company-scoped)
+router.get(
+  "/detail/:interviewId",
+  verifyToken,
+  verifyRole("admin"),
+  getInterviewById,
+);
+
 //Get interview details for a candidate-facing token (no JWT needed)
 router.get("/:token", getInterviewDetailsByToken);
 
@@ -45,7 +54,7 @@ router.post("/conversation/:token", handleInterviewConversation);
 //End Interview manually (no JWT needed)
 router.post("/end/:token", endInterview);
 
-// Generate TTS audio for AI response via Murf.ai (no JWT needed, validated by interview token)
+// Generate TTS audio for AI response via Groq (no JWT needed, validated by interview token)
 router.post("/tts/:token", generateTTSAudio);
 
 export default router;

@@ -9,8 +9,6 @@ import Application from "../../models/Application.js";
 import { createQueue } from "../../helpers/createQueue.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
 
-//redis-server $(brew --prefix)/etc/redis.conf
-
 const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
 
 //Controller for applying to a job

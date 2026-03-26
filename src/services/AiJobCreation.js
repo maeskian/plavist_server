@@ -1,5 +1,6 @@
-import { Ollama } from "ollama";
-const ollama = new Ollama();
+import Groq from "groq-sdk";
+
+const getGroq = () => new Groq();
 
 export const createAiJob = async (title, description, slug) => {
   try {
@@ -42,8 +43,8 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
   "skills": ["string"]
 }`;
 
-    const response = await ollama.chat({
-      model: "gemini-3-flash-preview",
+    const response = await getGroq().chat.completions.create({
+      model: "llama-3.1-8b-instant",
       messages: [
         {
           role: "system",
@@ -55,10 +56,9 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
           content: prompt,
         },
       ],
-      stream: false,
     });
 
-    const raw = response.message.content
+    const raw = response.choices[0].message.content
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
       .trim();

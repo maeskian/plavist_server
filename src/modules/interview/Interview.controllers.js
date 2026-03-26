@@ -12,6 +12,7 @@ import {
 import nodemailer from "nodemailer";
 import { createQueue } from "../../helpers/createQueue.js";
 
+import Groq from "groq-sdk";
 import dotenv from "dotenv";
 import InterviewConversation from "../../models/InterviewConversation.js";
 import {
@@ -20,7 +21,6 @@ import {
 } from "../../services/AiInterviewConversation.js";
 dotenv.config();
 
-// Redis connection for BullMQ
 const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
 
 // Email configuration
@@ -437,6 +437,25 @@ const handleInterviewConversation = async (req, res) => {
       existingInterview.questionsAsked = 1;
       await existingInterview.save();
 
+      // Generate TTS audio for greeting
+      let greetingAudioBase64 = null;
+      try {
+        const groq = new Groq();
+        const wav = await groq.audio.speech.create({
+          model: "playai-tts",
+          voice: "Arista-PlayAI",
+          response_format: "wav",
+          input: aiGreeting.content.substring(0, 3000),
+        });
+        const audioBuffer = Buffer.from(await wav.arrayBuffer());
+        greetingAudioBase64 = audioBuffer.toString("base64");
+      } catch (ttsError) {
+        console.error(
+          "[Interview] Greeting TTS failed (non-critical):",
+          ttsError.message,
+        );
+      }
+
       return sendSuccessRes(
         res,
         200,
@@ -450,6 +469,7 @@ const handleInterviewConversation = async (req, res) => {
           questionNumber: aiGreeting.questionNumber,
           totalPlanned: aiGreeting.totalPlanned,
           messages: conversation.messages,
+          audio: greetingAudioBase64,
         },
       );
     }
@@ -862,7 +882,7 @@ const getInterviewStatsAdmin = async (req, res) => {
   }
 };
 
-// Controller to generate TTS audio via Murf.ai and pipe it back to the client
+// Controller to generate TTS audio via Groq and pipe it back to the client
 const generateTTSAudio = async (req, res) => {
   try {
     const { token } = req.params;
@@ -881,57 +901,71 @@ const generateTTSAudio = async (req, res) => {
       return sendErrorRes(res, 410, null, "This interview session has ended");
     }
 
-    if (!process.env.MURF_API_KEY) {
+    if (!process.env.GROQ_API_KEY) {
       return sendErrorRes(
         res,
         503,
         null,
-        "TTS service not configured — add MURF_API_KEY to .env",
+        "TTS service not configured — add GROQ_API_KEY to .env",
       );
     }
 
-    const voiceId = process.env.MURF_VOICE_ID || "Matthew";
-    // Truncate to keep latency reasonable; Murf.ai has a character limit
     const safeText = text.trim().substring(0, 3000);
+    const groq = new Groq();
 
-    const murfRes = await fetch("https://global.api.murf.ai/v1/speech/stream", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": process.env.MURF_API_KEY,
-      },
-      body: JSON.stringify({
-        voiceId,
-        text: safeText,
-        locale: "en-US",
-        model: "FALCON",
-        format: "MP3",
-        sampleRate: 24000,
-        channelType: "MONO",
-      }),
+    const wav = await groq.audio.speech.create({
+      model: "playai-tts",
+      voice: "Arista-PlayAI",
+      response_format: "wav",
+      input: safeText,
     });
 
-    if (!murfRes.ok) {
-      const errBody = await murfRes.text();
-      console.error("[TTS] Murf.ai error:", murfRes.status, errBody);
-      return sendErrorRes(
-        res,
-        502,
-        null,
-        "TTS generation failed — check MURF_API_KEY and MURF_VOICE_ID",
-      );
-    }
+    const audioBuffer = Buffer.from(await wav.arrayBuffer());
 
-    // /speech/stream returns raw audio bytes directly — no JSON wrapper
-    const audioBuffer = await murfRes.arrayBuffer();
-
-    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Type", "audio/wav");
     res.setHeader("Content-Length", audioBuffer.byteLength);
     res.setHeader("Cache-Control", "no-cache");
-    res.send(Buffer.from(audioBuffer));
+    res.send(audioBuffer);
   } catch (error) {
     console.error("Error in generateTTSAudio controller:", error);
     sendErrorRes(res, 500, error, "Failed to generate TTS audio");
+  }
+};
+
+// ─── Interview Detail — Admin (company-scoped, by interview ID) ───
+const getInterviewById = async (req, res) => {
+  try {
+    const { interviewId } = req.params;
+    const userId = req.user.id;
+
+    const company = await Company.findOne({ createdBy: userId });
+    if (!company) {
+      return sendErrorRes(res, 403, null, "No company found for this user");
+    }
+
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      companyId: company._id,
+    })
+      .populate("jobId", "title description experienceLevel skills")
+      .populate("companyId", "name")
+      .populate("applicationId", "applicantName applicantEmail status");
+
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview not found");
+    }
+
+    const conversation = await InterviewConversation.findOne({
+      interviewId: interview._id.toString(),
+    });
+
+    sendSuccessRes(res, 200, "Interview details fetched successfully", {
+      interview,
+      conversation: conversation?.messages || [],
+    });
+  } catch (error) {
+    console.error("Error in getInterviewById controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch interview details");
   }
 };
 
@@ -945,4 +979,5 @@ export {
   generateTTSAudio,
   getInterviewStats,
   getInterviewStatsAdmin,
+  getInterviewById,
 };

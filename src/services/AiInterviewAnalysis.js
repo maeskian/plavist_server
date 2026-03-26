@@ -1,8 +1,9 @@
-import { Ollama } from "ollama";
+import Groq from "groq-sdk";
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
 import Jobs from "../models/Jobs.js";
-const ollama = new Ollama();
+
+const getGroq = () => new Groq();
 
 /**
  * Generates feedback for a single interview answer.
@@ -22,6 +23,12 @@ export const generateAnswerFeedback = async ({
     const existingInterview = await Interview.findById(interviewId);
     const message = messages[messages.length - 1];
 
+    const jobTitle = existingJob?.title || "Unknown";
+    const experienceLevel = existingJob?.experienceLevel || "Unknown";
+    const question = message?.content || "";
+    const answer =
+      messages.length >= 2 ? messages[messages.length - 2]?.content || "" : "";
+
     const prompt = `You are an expert technical interviewer evaluating a candidate's answer.
 
 Job Title: ${jobTitle}
@@ -40,8 +47,8 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
   "feedback": "string (2-4 sentences of constructive feedback)"
 }`;
 
-    const response = await ollama.chat({
-      model: "gemma3",
+    const response = await getGroq().chat.completions.create({
+      model: "llama-3.1-8b-instant",
       messages: [
         {
           role: "system",
@@ -53,10 +60,9 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
           content: prompt,
         },
       ],
-      stream: false,
     });
 
-    const raw = response.message.content
+    const raw = response.choices[0].message.content
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
       .trim();
@@ -124,8 +130,8 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
   "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no"
 }`;
 
-    const response = await ollama.chat({
-      model: "gemini-3-flash-preview",
+    const response = await getGroq().chat.completions.create({
+      model: "llama-3.1-8b-instant",
       messages: [
         {
           role: "system",
@@ -137,10 +143,9 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
           content: prompt,
         },
       ],
-      stream: false,
     });
 
-    const raw = response.message.content
+    const raw = response.choices[0].message.content
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
       .trim();

@@ -1,5 +1,6 @@
-import { Ollama } from "ollama";
-const ollama = new Ollama();
+import Groq from "groq-sdk";
+
+const getGroq = () => new Groq();
 
 /**
  * Generates the opening greeting + first question for a new interview.
@@ -47,8 +48,8 @@ Return ONLY valid JSON:
   "difficulty": "easy" | "medium" | "hard"
 }`;
 
-  const response = await ollama.chat({
-    model: "gemini-3-flash-preview",
+  const response = await getGroq().chat.completions.create({
+    model: "llama-3.1-8b-instant",
     messages: [
       {
         role: "system",
@@ -57,10 +58,9 @@ Return ONLY valid JSON:
       },
       { role: "user", content: prompt },
     ],
-    stream: false,
   });
 
-  const raw = response.message.content
+  const raw = response.choices[0].message.content
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
@@ -139,8 +139,8 @@ Return ONLY valid JSON:
   "difficulty": "easy" | "medium" | "hard"
 }`;
 
-  const response = await ollama.chat({
-    model: "gemini-3-flash-preview",
+  const response = await getGroq().chat.completions.create({
+    model: "llama-3.1-8b-instant",
     messages: [
       {
         role: "system",
@@ -149,10 +149,9 @@ Return ONLY valid JSON:
       },
       { role: "user", content: prompt },
     ],
-    stream: false,
   });
 
-  const raw = response.message.content
+  const raw = response.choices[0].message.content
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
@@ -222,8 +221,8 @@ Return ONLY valid JSON:
   "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no"
 }`;
 
-  const response = await ollama.chat({
-    model: "gemini-3-flash-preview",
+  const response = await getGroq().chat.completions.create({
+    model: "llama-3.1-8b-instant",
     messages: [
       {
         role: "system",
@@ -232,10 +231,9 @@ Return ONLY valid JSON:
       },
       { role: "user", content: prompt },
     ],
-    stream: false,
   });
 
-  const raw = response.message.content
+  const raw = response.choices[0].message.content
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
