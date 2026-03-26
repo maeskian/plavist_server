@@ -8,7 +8,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 //Here we create the upload directory if it doesn't exist, and we set up multer to use that directory for storing uploaded files. The filename is generated using a unique suffix to avoid conflicts with existing files.
-const uploadDir = path.join(__dirname, "..", "uploads");
+const uploadDir =
+  process.env.NODE_ENV === "production"
+    ? "/tmp/uploads"
+    : path.join(__dirname, "..", "uploads");
 
 //Here we check if the upload directory exists, and if it doesn't, we create it using fs.mkdirSync. This ensures that we have a directory to store uploaded files without running into errors when trying to save them.
 if (!fs.existsSync(uploadDir)) {

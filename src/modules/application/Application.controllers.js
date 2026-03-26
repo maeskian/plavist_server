@@ -6,13 +6,12 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
-import { Queue } from "bullmq";
+import { createQueue } from "../../helpers/createQueue.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
 
 //redis-server $(brew --prefix)/etc/redis.conf
-const connection = { host: "127.0.0.1", port: 6379 };
 
-const aiResumeAnalysisQueue = new Queue("ai-resume-analysis", { connection });
+const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
 
 //Controller for applying to a job
 const publicApply = async (req, res) => {

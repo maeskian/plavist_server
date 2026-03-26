@@ -10,7 +10,7 @@ import {
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
 import nodemailer from "nodemailer";
-import { Queue } from "bullmq";
+import { createQueue } from "../../helpers/createQueue.js";
 
 import dotenv from "dotenv";
 import InterviewConversation from "../../models/InterviewConversation.js";
@@ -21,10 +21,7 @@ import {
 dotenv.config();
 
 // Redis connection for BullMQ
-const connection = { host: "127.0.0.1", port: 6379 };
-const aiFinalAnalysisQueue = new Queue("ai-final-analysis-queue", {
-  connection,
-});
+const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
 
 // Email configuration
 const transporter = nodemailer.createTransport({
@@ -67,7 +64,7 @@ const scheduleInterview = async (applicationId) => {
       return {
         success: true,
         alreadyExists: true,
-        interviewUrl: `${process.env.BASE_URL || `http://localhost:${process.env.PORT || 5000}`}/ai-interview/${existingInterview.token}`,
+        interviewUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${existingInterview.token}`,
       };
     }
 
@@ -90,7 +87,7 @@ const scheduleInterview = async (applicationId) => {
       status: "pending",
     });
 
-    const interviewUrl = `${process.env.BASE_URL || `http://localhost:${process.env.PORT || 5000}`}/ai-interview/${newInterview.token}`;
+    const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${newInterview.token}`;
 
     try {
       await transporter.sendMail({

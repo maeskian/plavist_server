@@ -11,8 +11,17 @@ import appRoutes from "./routes/index.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const CorsOptions = {
+  origin: [
+    "https://plavist-client.vercel.app",
+    "http://localhost:3000",
+    "http://localhost:3001",
+  ],
+  credentials: true,
+};
+
 const app = express();
-app.use(cors());
+app.use(cors(CorsOptions));
 app.use(express.json());
 
 if (process.env.NODE_ENV === "development") {
@@ -24,7 +33,14 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api", appRoutes);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+// Serve uploaded files
+const uploadsPath =
+  process.env.NODE_ENV === "production"
+    ? "/tmp/uploads"
+    : path.join(__dirname, "uploads");
+app.use("/uploads", express.static(uploadsPath));
+
 app.use(express.static(path.join(__dirname, "../static")));
 
 export default app;
