@@ -463,6 +463,100 @@ const jobsStats = async (req, res) => {
   }
 };
 
+// ─── Super Admin: Get ALL jobs across all companies ───
+const getAllJobsAdmin = async (req, res) => {
+  try {
+    const { page, limit, search, status, experienceLevel, workType } =
+      req.query;
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 10;
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { description: { $regex: search, $options: "i" } },
+      ];
+    }
+    if (status) filter.status = status;
+    if (experienceLevel) filter.experienceLevel = experienceLevel;
+    if (workType) filter.workType = workType;
+
+    const [jobs, total] = await Promise.all([
+      Jobs.find(filter)
+        .populate("companyId", "name")
+        .populate("createdBy", "name email")
+        .skip(skip)
+        .limit(limitNum)
+        .sort({ createdAt: -1 }),
+      Jobs.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(total / limitNum);
+    sendPaginatedResponse(
+      res,
+      jobs,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1,
+      },
+      "All jobs fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getAllJobsAdmin controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch all jobs");
+  }
+};
+
+// ─── Super Admin: Platform-wide job stats ───
+const jobsStatsAdmin = async (req, res) => {
+  try {
+    const statsAgg = await Jobs.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalJobs: { $sum: 1 },
+          totalPublishedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] },
+          },
+          totalDraftJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "draft"] }, 1, 0] },
+          },
+          totalClosedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "closed"] }, 1, 0] },
+          },
+          totalPausedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "paused"] }, 1, 0] },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalJobs: 0,
+      totalPublishedJobs: 0,
+      totalDraftJobs: 0,
+      totalClosedJobs: 0,
+      totalPausedJobs: 0,
+    };
+
+    return sendSuccessRes(
+      res,
+      200,
+      "Platform jobs stats fetched successfully",
+      stats,
+    );
+  } catch (error) {
+    console.log("Error while getting admin jobs stats:", error);
+    return sendErrorRes(res, 500, error, "Failed to get platform jobs stats");
+  }
+};
+
 export {
   createJob,
   createJobWithAI,
@@ -473,4 +567,6 @@ export {
   deleteJob,
   singleJobStat,
   jobsStats,
+  getAllJobsAdmin,
+  jobsStatsAdmin,
 };

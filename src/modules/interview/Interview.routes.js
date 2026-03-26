@@ -3,17 +3,30 @@ import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   getAllInterviews,
-  getMyInterviews,
   getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
   generateTTSAudio,
+  getCompanyInterviews,
+  getInterviewStats,
+  getInterviewStatsAdmin,
 } from "./Interview.controllers.js";
 
 const router = Router();
 
-//Get my Interviews (must be before any /:param routes)
-router.get("/my", verifyToken, getMyInterviews);
+// Interview Stats - Admin (company-scoped)
+router.get("/stats", verifyToken, verifyRole("admin"), getInterviewStats);
+
+// Interview Stats - Super Admin (platform-wide)
+router.get(
+  "/stats/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getInterviewStatsAdmin,
+);
+
+//Get company Interviews (must be before any /:param routes)
+router.get("/company", verifyToken, getCompanyInterviews);
 
 //Get all Interviews
 router.get(

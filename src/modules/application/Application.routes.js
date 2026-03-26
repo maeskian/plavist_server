@@ -11,6 +11,9 @@ import {
   updateApplicationStatus,
   deleteApplication,
   shortlistApplication,
+  getAllCompanyApplications,
+  getApplicationStats,
+  getApplicationStatsAdmin,
 } from "./Application.controllers.js";
 
 const router = Router();
@@ -18,8 +21,27 @@ const router = Router();
 //Publicly Apply for a Job (resume file upload)
 router.post("/apply", upload.single("resume"), publicApply);
 
+//Application Stats - Admin (company-scoped)
+router.get("/stats", verifyToken, verifyRole("admin"), getApplicationStats);
+
+//Application Stats - Super Admin (platform-wide)
+router.get(
+  "/stats/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getApplicationStatsAdmin,
+);
+
 //Get all Applications - Super Admin
 router.get("/", verifyToken, verifyRole("super-admin"), getAllApplications);
+
+//Get All Applications for my Company - Admin
+router.get(
+  "/company",
+  verifyToken,
+  verifyRole("admin"),
+  getAllCompanyApplications,
+);
 
 //Get all Applications for a Job - Super Admin, Admin
 router.get(

@@ -90,13 +90,14 @@ const publicApply = async (req, res) => {
   }
 };
 
-//Controller for getting all applications
+//Controller for getting all applications - Super Admin
 const getAllApplications = async (req, res) => {
   try {
     const {
       page = 1,
       limit = 10,
       search,
+      jobId,
       experienceLevel,
       extractedSkills,
       extractedExperience,
@@ -105,6 +106,7 @@ const getAllApplications = async (req, res) => {
       aiScore,
       jobRelevanceScore,
       jobMatchScore,
+      status,
     } = req.query;
 
     const pageNum = parseInt(page);
@@ -120,6 +122,9 @@ const getAllApplications = async (req, res) => {
         { "companyId.name": { $regex: search, $options: "i" } },
       ];
     }
+    if (jobId) {
+      filter.jobId = jobId;
+    }
     if (experienceLevel) {
       filter.experienceLevel = experienceLevel;
     }
@@ -134,6 +139,9 @@ const getAllApplications = async (req, res) => {
     }
     if (analysisResume) {
       filter.analysisResume = analysisResume;
+    }
+    if (status) {
+      filter.status = status;
     }
     if (aiScore) {
       filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
@@ -177,6 +185,114 @@ const getAllApplications = async (req, res) => {
     );
   } catch (error) {
     console.error("Error in getAllApplications controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch applications");
+  }
+};
+
+//Controller for getting all company applications
+const getAllCompanyApplications = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      jobId,
+      experienceLevel,
+      extractedSkills,
+      extractedExperience,
+      workType,
+      analysisResume,
+      aiScore,
+      jobRelevanceScore,
+      jobMatchScore,
+      status,
+    } = req.query;
+
+    const existingCompany = await Jobs.findOne({ createdBy: userId });
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+    if (search) {
+      filter.$or = [
+        { applicantName: { $regex: search, $options: "i" } },
+        { applicantEmail: { $regex: search, $options: "i" } },
+        { "jobId.title": { $regex: search, $options: "i" } },
+        { "companyId.name": { $regex: search, $options: "i" } },
+      ];
+    }
+    if (experienceLevel) {
+      filter.experienceLevel = experienceLevel;
+    }
+    if (extractedSkills) {
+      filter.extractedSkills = { $all: extractedSkills.split(",") };
+    }
+    if (jobId) {
+      filter.jobId = jobId;
+    }
+    if (extractedExperience) {
+      filter.extractedExperience = extractedExperience;
+    }
+    if (workType) {
+      filter.workType = workType;
+    }
+    if (analysisResume) {
+      filter.analysisResume = analysisResume;
+    }
+    if (aiScore) {
+      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
+    }
+    if (jobRelevanceScore) {
+      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
+        $gte: Number(jobRelevanceScore),
+      };
+    }
+    if (status) {
+      filter.status = status;
+    }
+    if (jobMatchScore) {
+      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
+        $gte: Number(jobMatchScore),
+      };
+    }
+
+    const applications = await Application.find({
+      companyId: existingCompany.companyId,
+      ...filter,
+    })
+      .populate("jobId", "title")
+      .populate("companyId", "name")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum);
+
+    const total = await Application.countDocuments({
+      companyId: existingCompany.companyId,
+      ...filter,
+    });
+
+    const totalPages = Math.ceil(total / limitNum);
+    const hasNextPage = pageNum < totalPages;
+    const hasPrevPage = pageNum > 1;
+
+    sendPaginatedResponse(
+      res,
+      applications,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage,
+        hasPrevPage,
+      },
+      "Applications fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getAllCompanyApplications controller:", error);
     sendErrorRes(res, 500, error, "Failed to fetch applications");
   }
 };
@@ -401,12 +517,141 @@ const shortlistApplication = async (req, res) => {
   }
 };
 
+// ─── Application Stats — Admin (company-scoped) ───
+const getApplicationStats = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const companyJob = await Jobs.findOne({ createdBy: userId });
+    if (!companyJob) {
+      return sendSuccessRes(res, 200, "No applications yet", {
+        total: 0,
+        byStatus: [],
+        recentApplications: [],
+        avgAiScore: 0,
+      });
+    }
+    const companyId = companyJob.companyId;
+
+    const [byStatus, recentApplications, avgScoreAgg] = await Promise.all([
+      Application.aggregate([
+        { $match: { companyId } },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
+      Application.find({ companyId })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .populate("jobId", "title")
+        .select(
+          "applicantName applicantEmail status createdAt aiResumeToJobAnalysis",
+        ),
+      Application.aggregate([
+        { $match: { companyId, "aiResumeToJobAnalysis.aiScore": { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            avgAiScore: { $avg: "$aiResumeToJobAnalysis.aiScore" },
+            avgJobMatch: { $avg: "$aiResumeToJobAnalysis.jobMatchScore" },
+          },
+        },
+      ]),
+    ]);
+
+    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
+    const avgScores = avgScoreAgg[0] || { avgAiScore: 0, avgJobMatch: 0 };
+
+    sendSuccessRes(res, 200, "Application stats fetched successfully", {
+      total,
+      byStatus,
+      recentApplications,
+      avgAiScore: Math.round(avgScores.avgAiScore || 0),
+      avgJobMatch: Math.round(avgScores.avgJobMatch || 0),
+    });
+  } catch (error) {
+    console.error("Error in getApplicationStats controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch application stats");
+  }
+};
+
+// ─── Application Stats — Super Admin (platform-wide) ───
+const getApplicationStatsAdmin = async (req, res) => {
+  try {
+    const [byStatus, byCompany, recentApplications, avgScoreAgg] =
+      await Promise.all([
+        Application.aggregate([
+          { $group: { _id: "$status", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+        ]),
+        Application.aggregate([
+          { $group: { _id: "$companyId", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 10 },
+          {
+            $lookup: {
+              from: "companies",
+              localField: "_id",
+              foreignField: "_id",
+              as: "company",
+            },
+          },
+          {
+            $unwind: { path: "$company", preserveNullAndEmptyArrays: true },
+          },
+          { $project: { companyName: "$company.name", count: 1 } },
+        ]),
+        Application.find()
+          .sort({ createdAt: -1 })
+          .limit(10)
+          .populate("jobId", "title")
+          .populate("companyId", "name")
+          .select("applicantName applicantEmail status createdAt"),
+        Application.aggregate([
+          {
+            $match: {
+              "aiResumeToJobAnalysis.aiScore": { $gt: 0 },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              avgAiScore: { $avg: "$aiResumeToJobAnalysis.aiScore" },
+              avgJobMatch: { $avg: "$aiResumeToJobAnalysis.jobMatchScore" },
+            },
+          },
+        ]),
+      ]);
+
+    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
+    const avgScores = avgScoreAgg[0] || { avgAiScore: 0, avgJobMatch: 0 };
+
+    sendSuccessRes(
+      res,
+      200,
+      "Platform application stats fetched successfully",
+      {
+        total,
+        byStatus,
+        byCompany,
+        recentApplications,
+        avgAiScore: Math.round(avgScores.avgAiScore || 0),
+        avgJobMatch: Math.round(avgScores.avgJobMatch || 0),
+      },
+    );
+  } catch (error) {
+    console.error("Error in getApplicationStatsAdmin controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch platform application stats");
+  }
+};
+
 export {
   publicApply,
   getAllApplications,
+  getAllCompanyApplications,
   getJobApplications,
   getSingleApplication,
   updateApplicationStatus,
   deleteApplication,
   shortlistApplication,
+  getApplicationStats,
+  getApplicationStatsAdmin,
 };

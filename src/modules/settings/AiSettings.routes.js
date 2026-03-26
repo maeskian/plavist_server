@@ -10,8 +10,11 @@ import {
 const router = Router();
 
 // All routes require admin
-router.get("/", verifyToken, verifyRole("super-admin", "admin"), getAiSettings);
 
+//Get AI settings for the company (returns defaults if not set yet)
+router.get("/", verifyToken, verifyRole("admin"), getAiSettings);
+
+//Update my company's AI settings (upsert)
 router.put(
   "/",
   verifyToken,
@@ -19,6 +22,7 @@ router.put(
   upsertAiSettings,
 );
 
+//Delete AI settings (revert to defaults)
 router.delete(
   "/",
   verifyToken,

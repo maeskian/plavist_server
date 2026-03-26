@@ -1,5 +1,6 @@
 import Application from "../../models/Application.js";
 import Interview from "../../models/Interview.js";
+import Company from "../../models/Company.js";
 import AiSettings, {
   DEFAULT_INTERVIEW_SETTINGS,
 } from "../../models/AiSettings.js";
@@ -205,23 +206,18 @@ const getAllInterviews = async (req, res) => {
   }
 };
 
-//Controller for getting my interviews
-const getMyInterviews = async (req, res) => {
+//Controller for getting company interviews
+const getCompanyInterviews = async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      search,
-      jobId,
-      companyId,
-      applicationId,
-    } = req.query;
+    const userId = req.user.id;
+    const existingCompany = await Company.findOne({ createdBy: userId });
+    const { page = 1, limit = 10, search, jobId, applicationId } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
 
-    const filter = { jobId: jobId, companyId: companyId };
+    const filter = { companyId: existingCompany._id };
 
     if (applicationId) {
       filter.applicationId = applicationId;
@@ -233,12 +229,22 @@ const getMyInterviews = async (req, res) => {
         { candidateName: { $regex: search, $options: "i" } },
       ];
     }
-    const myInterviews = await Interview.find(filter)
+
+    if (jobId) {
+      filter.jobId = jobId;
+    }
+    const myInterviews = await Interview.find({
+      companyId: existingCompany._id,
+      ...filter,
+    })
       .skip(skip)
       .limit(limitNum)
       .sort({ createdAt: -1 });
 
-    const total = await Interview.countDocuments(filter);
+    const total = await Interview.countDocuments({
+      companyId: existingCompany._id,
+      ...filter,
+    });
 
     // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
@@ -259,8 +265,8 @@ const getMyInterviews = async (req, res) => {
       "My interviews fetched successfully",
     );
   } catch (error) {
-    console.error("Error in getMyInterviews controller:", error);
-    sendErrorRes(res, 500, error, "Failed to fetch my interviews");
+    console.error("Error in getCompanyInterviews controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch company  interviews");
   }
 };
 
@@ -385,10 +391,7 @@ const handleInterviewConversation = async (req, res) => {
       );
     }
 
-    if (
-      existingInterview.status === "analyzed" ||
-      existingInterview.status === "completed"
-    ) {
+    if (existingInterview.status === "completed") {
       return sendErrorRes(
         res,
         410,
@@ -726,6 +729,142 @@ const endInterview = async (req, res) => {
   }
 };
 
+// ─── Interview Stats — Admin (company-scoped) ───
+const getInterviewStats = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const company = await Company.findOne({ createdBy: userId });
+    if (!company) {
+      return sendSuccessRes(res, 200, "No interviews yet", {
+        total: 0,
+        byStatus: [],
+        recentInterviews: [],
+        avgScore: 0,
+      });
+    }
+    const companyId = company._id;
+
+    const [byStatus, recentInterviews, avgScoreAgg] = await Promise.all([
+      Interview.aggregate([
+        { $match: { companyId } },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
+      Interview.find({ companyId })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .populate("jobId", "title")
+        .select(
+          "candidateName candidateEmail status questionsAsked aiAnalysis.overallScore createdAt completedAt",
+        ),
+      Interview.aggregate([
+        {
+          $match: {
+            companyId,
+            "aiAnalysis.overallScore": { $gt: 0 },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            avgOverall: { $avg: "$aiAnalysis.overallScore" },
+            avgTechnical: { $avg: "$aiAnalysis.technicalScore" },
+            avgCommunication: { $avg: "$aiAnalysis.communicationScore" },
+          },
+        },
+      ]),
+    ]);
+
+    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
+    const avgScores = avgScoreAgg[0] || {
+      avgOverall: 0,
+      avgTechnical: 0,
+      avgCommunication: 0,
+    };
+
+    sendSuccessRes(res, 200, "Interview stats fetched successfully", {
+      total,
+      byStatus,
+      recentInterviews,
+      avgOverallScore: Math.round(avgScores.avgOverall || 0),
+      avgTechnicalScore: Math.round(avgScores.avgTechnical || 0),
+      avgCommunicationScore: Math.round(avgScores.avgCommunication || 0),
+    });
+  } catch (error) {
+    console.error("Error in getInterviewStats controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch interview stats");
+  }
+};
+
+// ─── Interview Stats — Super Admin (platform-wide) ───
+const getInterviewStatsAdmin = async (req, res) => {
+  try {
+    const [byStatus, byCompany, recentInterviews, avgScoreAgg] =
+      await Promise.all([
+        Interview.aggregate([
+          { $group: { _id: "$status", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+        ]),
+        Interview.aggregate([
+          { $group: { _id: "$companyId", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 10 },
+          {
+            $lookup: {
+              from: "companies",
+              localField: "_id",
+              foreignField: "_id",
+              as: "company",
+            },
+          },
+          {
+            $unwind: { path: "$company", preserveNullAndEmptyArrays: true },
+          },
+          { $project: { companyName: "$company.name", count: 1 } },
+        ]),
+        Interview.find()
+          .sort({ createdAt: -1 })
+          .limit(10)
+          .populate("jobId", "title")
+          .populate("companyId", "name")
+          .select(
+            "candidateName candidateEmail status questionsAsked createdAt completedAt",
+          ),
+        Interview.aggregate([
+          { $match: { "aiAnalysis.overallScore": { $gt: 0 } } },
+          {
+            $group: {
+              _id: null,
+              avgOverall: { $avg: "$aiAnalysis.overallScore" },
+              avgTechnical: { $avg: "$aiAnalysis.technicalScore" },
+              avgCommunication: { $avg: "$aiAnalysis.communicationScore" },
+            },
+          },
+        ]),
+      ]);
+
+    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
+    const avgScores = avgScoreAgg[0] || {
+      avgOverall: 0,
+      avgTechnical: 0,
+      avgCommunication: 0,
+    };
+
+    sendSuccessRes(res, 200, "Platform interview stats fetched successfully", {
+      total,
+      byStatus,
+      byCompany,
+      recentInterviews,
+      avgOverallScore: Math.round(avgScores.avgOverall || 0),
+      avgTechnicalScore: Math.round(avgScores.avgTechnical || 0),
+      avgCommunicationScore: Math.round(avgScores.avgCommunication || 0),
+    });
+  } catch (error) {
+    console.error("Error in getInterviewStatsAdmin controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch platform interview stats");
+  }
+};
+
 // Controller to generate TTS audio via Murf.ai and pipe it back to the client
 const generateTTSAudio = async (req, res) => {
   try {
@@ -802,9 +941,11 @@ const generateTTSAudio = async (req, res) => {
 export {
   scheduleInterview,
   getAllInterviews,
-  getMyInterviews,
+  getCompanyInterviews,
   getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
   generateTTSAudio,
+  getInterviewStats,
+  getInterviewStatsAdmin,
 };

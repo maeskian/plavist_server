@@ -17,18 +17,13 @@ const router = Router();
 router.get("/", getAllCompanies);
 
 //Get my Company
-router.get(
-  "/my",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  getMyCompany,
-);
+router.get("/my", verifyToken, verifyRole("admin"), getMyCompany);
 
 //Create a new Company (logo file upload)
 router.post(
   "/",
   verifyToken,
-  verifyRole("super-admin", "admin"),
+  verifyRole("admin"),
   upload.single("logo"),
   createCompany,
 );
@@ -37,19 +32,9 @@ router.post(
 router.get("/:id", getCompanyById);
 
 //Update a Company by ID
-router.put(
-  "/:id",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  updateCompany,
-);
+router.put("/:id", verifyToken, verifyRole("admin"), updateCompany);
 
 //Delete a Company by ID
-router.delete(
-  "/:id",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  deleteCompany,
-);
+router.delete("/:id", verifyToken, verifyRole("admin"), deleteCompany);
 
 export default router;

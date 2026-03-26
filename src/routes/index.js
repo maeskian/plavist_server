@@ -9,6 +9,7 @@ import applicationRoutes from "../modules/application/Application.routes.js";
 import companyRoutes from "../modules/company/Company.routes.js";
 import aiSettingsRoutes from "../modules/settings/AiSettings.routes.js";
 import skillsRoutes from "../modules/extra/skill.routes.js";
+import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
 
 const router = express.Router();
 
@@ -22,5 +23,6 @@ router.use("/application", applicationRoutes);
 router.use("/company", companyRoutes);
 router.use("/ai-settings", aiSettingsRoutes);
 router.use("/skills", skillsRoutes);
+router.use("/dashboard", dashboardRoutes);
 
 export default router;

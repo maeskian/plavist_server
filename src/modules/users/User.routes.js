@@ -4,31 +4,31 @@ import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   getAllUsers,
   getUserById,
+  getAllUsersWithStats,
   getUserProfile,
+  updateMyProfile,
+  deleteMyAccount,
   updateUser,
   deleteUser,
 } from "./User.controllers.js";
 
 const router = Router();
 
-//Get User Profile Route (must be before /:id)
+// ─── Authenticated user routes (own profile) ───
 router.get("/me", verifyToken, getUserProfile);
+router.put("/me", verifyToken, updateMyProfile);
+router.delete("/me", verifyToken, deleteMyAccount);
 
-//Get all User Route
+// ─── Super Admin routes ───
 router.get("/", verifyToken, verifyRole("super-admin"), getAllUsers);
-
-//Get User by ID Route
 router.get(
-  "/:id",
+  "/with-stats",
   verifyToken,
-  verifyRole("super-admin", "admin"),
-  getUserById,
+  verifyRole("super-admin"),
+  getAllUsersWithStats,
 );
-
-//Update User Route
+router.get("/:id", verifyToken, verifyRole("super-admin"), getUserById);
 router.put("/:id", verifyToken, verifyRole("super-admin"), updateUser);
-
-//Delete User Route
 router.delete("/:id", verifyToken, verifyRole("super-admin"), deleteUser);
 
 export default router;

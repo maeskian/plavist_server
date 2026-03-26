@@ -7,7 +7,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:3000/api",
+      "value": "http://localhost:8001/api",
       "type": "string"
     },
     {
@@ -231,6 +231,39 @@
           }
         },
         {
+          "name": "Update My Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Name\",\n  \"email\": \"newemail@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "me"]
+            }
+          }
+        },
+        {
+          "name": "Delete My Account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "me"]
+            }
+          }
+        },
+        {
           "name": "Get All Users (Super Admin)",
           "request": {
             "method": "GET",
@@ -249,7 +282,25 @@
           }
         },
         {
-          "name": "Get User by ID",
+          "name": "Get All Users with Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/with-stats?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "with-stats"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "role", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get User by ID (Super Admin)",
           "request": {
             "method": "GET",
             "header": [],
@@ -261,7 +312,7 @@
           }
         },
         {
-          "name": "Update User",
+          "name": "Update User (Super Admin)",
           "request": {
             "method": "PUT",
             "header": [
@@ -272,7 +323,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Updated Admin\"\n}"
+              "raw": "{\n  \"name\": \"Updated Admin\",\n  \"role\": \"admin\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/users/{{userId}}",
@@ -282,7 +333,7 @@
           }
         },
         {
-          "name": "Delete User",
+          "name": "Delete User (Super Admin)",
           "request": {
             "method": "DELETE",
             "header": [],
@@ -570,6 +621,62 @@
               "path": ["jobs", "{{jobId}}"]
             }
           }
+        },
+        {
+          "name": "Job Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "stats"]
+            }
+          }
+        },
+        {
+          "name": "Job Stats Platform (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/stats/admin",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "stats", "admin"]
+            }
+          }
+        },
+        {
+          "name": "Get All Jobs (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/all?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "all"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "status", "value": "", "disabled": true },
+                { "key": "experienceLevel", "value": "", "disabled": true },
+                { "key": "workType", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Single Job Stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}", "stats"]
+            }
+          }
         }
       ]
     },
@@ -851,6 +958,30 @@
               "path": ["application", "{{applicationId}}"]
             }
           }
+        },
+        {
+          "name": "Application Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "stats"]
+            }
+          }
+        },
+        {
+          "name": "Application Stats Platform (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/application/stats/admin",
+              "host": ["{{baseUrl}}"],
+              "path": ["application", "stats", "admin"]
+            }
+          }
         }
       ]
     },
@@ -968,6 +1099,47 @@
               "path": ["interview", "end", "{{interviewToken}}"]
             },
             "description": "Manually end the interview. Queues the final AI analysis, sends a completion email to the candidate, and returns time taken."
+          }
+        },
+        {
+          "name": "Interview Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "stats"]
+            }
+          }
+        },
+        {
+          "name": "Interview Stats Platform (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/stats/admin",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "stats", "admin"]
+            }
+          }
+        },
+        {
+          "name": "Get Company Interviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/interview/company?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["interview", "company"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "jobId", "value": "", "disabled": true }
+              ]
+            }
           }
         }
       ]
@@ -1135,6 +1307,37 @@
               "host": ["{{baseUrl}}"],
               "path": ["candidates", "{{userId}}"]
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Company Dashboard (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/company",
+              "host": ["{{baseUrl}}"],
+              "path": ["dashboard", "company"]
+            },
+            "description": "Full company dashboard — job stats, application stats, interview stats, charts data (jobs with applications, applications by status, applications over 30 days), and recent items."
+          }
+        },
+        {
+          "name": "Super Admin Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/admin",
+              "host": ["{{baseUrl}}"],
+              "path": ["dashboard", "admin"]
+            },
+            "description": "Platform-wide dashboard — total users, companies, jobs, applications, interviews, charts by status, top companies, applications over 30 days, recent users and applications."
           }
         }
       ]
