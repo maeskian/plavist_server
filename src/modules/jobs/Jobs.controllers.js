@@ -155,7 +155,9 @@ const getMyJobs = async (req, res) => {
     }
 
     if (skills) {
-      const skillsArray = Array.isArray(skills) ? skills : [skills];
+      const skillsArray = Array.isArray(skills)
+        ? skills.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : skills.split(",").map((s) => s.trim());
       filter.skills = { $in: skillsArray };
     }
 
@@ -228,7 +230,9 @@ const getJobs = async (req, res) => {
     }
 
     if (skills) {
-      const skillsArray = Array.isArray(skills) ? skills : [skills];
+      const skillsArray = Array.isArray(skills)
+        ? skills.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : skills.split(",").map((s) => s.trim());
       filter.skills = { $in: skillsArray };
     }
 

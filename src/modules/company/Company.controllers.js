@@ -98,8 +98,10 @@ const createCompany = async (req, res) => {
     const slug = generateSlug(name);
 
     const locationObj = {};
-    if (location) {
-      const { address, city, state, zip } = location;
+    const parsedLocation =
+      typeof location === "string" ? JSON.parse(location) : location;
+    if (parsedLocation) {
+      const { address, city, state, zip } = parsedLocation;
       if (address) locationObj.address = address;
       if (city) locationObj.city = city;
       if (state) locationObj.state = state;
@@ -107,8 +109,10 @@ const createCompany = async (req, res) => {
     }
 
     const socialMediaObj = {};
-    if (socialMedia) {
-      const { linkedin, x, instagram } = socialMedia;
+    const parsedSocialMedia =
+      typeof socialMedia === "string" ? JSON.parse(socialMedia) : socialMedia;
+    if (parsedSocialMedia) {
+      const { linkedin, x, instagram } = parsedSocialMedia;
       if (linkedin) socialMediaObj.linkedin = linkedin;
       if (x) socialMediaObj.x = x;
       if (instagram) socialMediaObj.instagram = instagram;
