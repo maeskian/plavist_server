@@ -23,7 +23,8 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     if (resume) {
       try {
         const fileBuffer = fs.readFileSync(resume);
-        const { default: pdfParse } = await import("pdf-parse/lib/pdf-parse.js");
+        const { default: pdfParse } =
+          await import("pdf-parse/lib/pdf-parse.js");
         const pdfData = await pdfParse(fileBuffer);
         extractedText = pdfData.text;
         console.log(
