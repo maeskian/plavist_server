@@ -1,5 +1,4 @@
 import fs from "fs";
-import { PDFParse } from "pdf-parse";
 import Jobs from "../models/Jobs.js";
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
@@ -24,9 +23,8 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     if (resume) {
       try {
         const fileBuffer = fs.readFileSync(resume);
-        const uint8Array = new Uint8Array(fileBuffer);
-        const parser = new PDFParse(uint8Array);
-        const pdfData = await parser.getText();
+        const { default: pdfParse } = await import("pdf-parse/lib/pdf-parse.js");
+        const pdfData = await pdfParse(fileBuffer);
         extractedText = pdfData.text;
         console.log(
           `[JobProcessor] ✅ PDF parsed | chars extracted: ${extractedText.length}`,
