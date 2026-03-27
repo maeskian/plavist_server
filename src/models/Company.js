@@ -4,15 +4,12 @@ import { locationSchema } from "./Jobs.js";
 const socialMediaLogo = {
   linkedin: {
     type: String,
-    required: true,
   },
   x: {
     type: String,
-    required: true,
   },
   instagram: {
     type: String,
-    required: true,
   },
 };
 
@@ -37,7 +34,6 @@ const companySchema = new Schema(
     },
     logo: {
       type: String,
-      required: true,
     },
     socialMedia: {
       type: socialMediaLogo,

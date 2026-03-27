@@ -431,7 +431,7 @@ const handleInterviewConversation = async (req, res) => {
             },
           },
         },
-        { new: true, upsert: true },
+        { returnDocument: "after", upsert: true },
       );
 
       existingInterview.questionsAsked = 1;
@@ -442,8 +442,8 @@ const handleInterviewConversation = async (req, res) => {
       try {
         const groq = new Groq();
         const wav = await groq.audio.speech.create({
-          model: "playai-tts",
-          voice: "Arista-PlayAI",
+          model: "canopylabs/orpheus-v1-english",
+          voice: "autumn",
           response_format: "wav",
           input: aiGreeting.content.substring(0, 3000),
         });
@@ -526,7 +526,7 @@ const handleInterviewConversation = async (req, res) => {
           },
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: "after", upsert: true },
     );
 
     // Load AI settings
@@ -572,7 +572,7 @@ const handleInterviewConversation = async (req, res) => {
           },
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     // If AI says end, auto-end the interview
@@ -911,11 +911,11 @@ const generateTTSAudio = async (req, res) => {
     }
 
     const safeText = text.trim().substring(0, 3000);
-    const groq = new Groq();
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
     const wav = await groq.audio.speech.create({
-      model: "playai-tts",
-      voice: "Arista-PlayAI",
+      model: "canopylabs/orpheus-v1-english",
+      voice: "autumn",
       response_format: "wav",
       input: safeText,
     });
@@ -927,7 +927,10 @@ const generateTTSAudio = async (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.send(audioBuffer);
   } catch (error) {
-    console.error("Error in generateTTSAudio controller:", error);
+    console.error(
+      "Error in generateTTSAudio controller:",
+      error?.message || error,
+    );
     sendErrorRes(res, 500, error, "Failed to generate TTS audio");
   }
 };

@@ -7,6 +7,7 @@ import {
   verifyEmail,
   forgotPassword,
   resetPassword,
+  resendOtp,
 } from "./Auth.controllers.js";
 
 const router = Router();
@@ -22,6 +23,9 @@ router.post("/logout", verifyToken, logout);
 
 //EmailVerification Route
 router.post("/verify-email", verifyEmail);
+
+//Resend OTP Route
+router.post("/resend-otp", resendOtp);
 
 //Forgot Password Route
 router.post("/forgot-password", forgotPassword);

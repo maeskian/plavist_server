@@ -1,4 +1,5 @@
 import fs from "fs";
+import { PDFParse } from "pdf-parse";
 import Jobs from "../models/Jobs.js";
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
@@ -23,9 +24,9 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     if (resume) {
       try {
         const fileBuffer = fs.readFileSync(resume);
-        // Dynamic import avoids pdf-parse's CJS init code crashing Vercel cold starts
-        const { default: pdfParse } = await import("pdf-parse");
-        const pdfData = await pdfParse(fileBuffer);
+        const uint8Array = new Uint8Array(fileBuffer);
+        const parser = new PDFParse(uint8Array);
+        const pdfData = await parser.getText();
         extractedText = pdfData.text;
         console.log(
           `[JobProcessor] ✅ PDF parsed | chars extracted: ${extractedText.length}`,

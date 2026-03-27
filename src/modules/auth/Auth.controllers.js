@@ -1,4 +1,6 @@
 import bcrypt from "bcrypt";
+import nodemailer from "nodemailer";
+import dotenv from "dotenv";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -9,10 +11,53 @@ import generateToken from "../../utils/generateToken.utils.js";
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
 
+dotenv.config();
+
+// Email configuration (same as Interview.controllers.js)
+const transporter = nodemailer.createTransport({
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  auth: {
+    user: process.env.EMAIL_USER,
+    pass: process.env.EMAIL_PASSWORD,
+  },
+});
+
+const sendOtpEmail = async (email, otp, name = "") => {
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_USER,
+      to: email,
+      subject: "Your Plavist Verification Code",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+          <h2 style="color: #007bff;">🔐 Email Verification</h2>
+          ${name ? `<p>Hi ${name},</p>` : "<p>Hi,</p>"}
+          <p>Your verification code is:</p>
+          <div style="text-align: center; margin: 30px 0;">
+            <span style="display:inline-block;padding:15px 30px;background-color:#007bff;color:#fff;border-radius:5px;font-weight:bold;font-size:24px;letter-spacing:6px;">
+              ${otp}
+            </span>
+          </div>
+          <p style="color: #666; font-size: 14px;">
+            This code will expire in 10 minutes. If you didn't request this, please ignore this email.
+          </p>
+        </div>
+      `,
+    });
+    console.log(`[Auth] ✅ OTP email sent to ${email}`);
+  } catch (err) {
+    console.error(
+      `[Auth] ⚠️ Failed to send OTP email (non-critical): ${err.message}`,
+    );
+  }
+};
+
 //Controller for user registration
 const register = async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password, role = "admin" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
         res,
@@ -39,6 +84,9 @@ const register = async (req, res) => {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
     await newOtp.save();
+
+    // Send OTP via email (non-blocking)
+    sendOtpEmail(email, otp, name);
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
@@ -155,6 +203,10 @@ const forgotPassword = async (req, res) => {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
     await newOtp.save();
+
+    // Send OTP via email
+    sendOtpEmail(email, otp);
+
     sendSuccessRes(res, 200, "Password reset link sent successfully", { otp });
   } catch (error) {
     console.error("Error in forgotPassword controller:", error);
@@ -193,4 +245,52 @@ const resetPassword = async (req, res) => {
   }
 };
 
-export { register, login, logout, verifyEmail, forgotPassword, resetPassword };
+//Controller for resending OTP
+const resendOtp = async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return sendValidationRes(res, null, "Email is required");
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "User with this email does not exist",
+      );
+    }
+
+    // Delete any existing OTPs for this email
+    await Otp.deleteMany({ email });
+
+    const otp = generateOTP();
+
+    const newOtp = new Otp({
+      email,
+      otp,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+    await newOtp.save();
+
+    // Send OTP via email
+    sendOtpEmail(email, otp, user.name);
+
+    sendSuccessRes(res, 200, "OTP sent successfully", { otp });
+  } catch (error) {
+    console.error("Error in resendOtp controller:", error);
+    sendErrorRes(res, 500, error, "Failed to resend OTP");
+  }
+};
+
+export {
+  register,
+  login,
+  logout,
+  verifyEmail,
+  forgotPassword,
+  resetPassword,
+  resendOtp,
+};

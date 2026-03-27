@@ -3,6 +3,55 @@ import Groq from "groq-sdk";
 const getGroq = () => new Groq();
 
 /**
+ * Parses a JSON string from an LLM response, with a fallback sanitizer.
+ * LLMs sometimes embed literal control characters (e.g. raw \n) inside JSON
+ * string values, which is invalid JSON and causes JSON.parse to throw.
+ * This sanitizer escapes those characters only when they appear inside string
+ * literals, preserving valid JSON whitespace outside strings.
+ */
+function safeJsonParse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Walk the string and escape control chars only inside quoted values
+    let inString = false;
+    let escaped = false;
+    let out = "";
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      if (escaped) {
+        out += c;
+        escaped = false;
+      } else if (c === "\\") {
+        out += c;
+        escaped = true;
+      } else if (c === '"') {
+        inString = !inString;
+        out += c;
+      } else if (inString && c.charCodeAt(0) < 0x20) {
+        // Escape illegal control chars inside a JSON string value
+        switch (c) {
+          case "\n":
+            out += "\\n";
+            break;
+          case "\r":
+            out += "\\r";
+            break;
+          case "\t":
+            out += "\\t";
+            break;
+          default:
+            out += `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+        }
+      } else {
+        out += c;
+      }
+    }
+    return JSON.parse(out);
+  }
+}
+
+/**
  * Generates the opening greeting + first question for a new interview.
  * AI analyses the job post and applicant data to craft a personalised start.
  */
@@ -50,6 +99,7 @@ Return ONLY valid JSON:
 
   const response = await getGroq().chat.completions.create({
     model: "llama-3.1-8b-instant",
+    response_format: { type: "json_object" },
     messages: [
       {
         role: "system",
@@ -64,7 +114,7 @@ Return ONLY valid JSON:
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
-  return JSON.parse(raw);
+  return safeJsonParse(raw);
 };
 
 /**
@@ -141,6 +191,7 @@ Return ONLY valid JSON:
 
   const response = await getGroq().chat.completions.create({
     model: "llama-3.1-8b-instant",
+    response_format: { type: "json_object" },
     messages: [
       {
         role: "system",
@@ -155,13 +206,8 @@ Return ONLY valid JSON:
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
-  return JSON.parse(raw);
+  return safeJsonParse(raw);
 };
-
-/**
- * Generates the full final analysis of a completed conversational interview.
- * Uses the AiSettings.finalAnalyser config if available.
- */
 export const generateConversationAnalysis = async ({
   candidateName,
   jobTitle,
@@ -223,6 +269,7 @@ Return ONLY valid JSON:
 
   const response = await getGroq().chat.completions.create({
     model: "llama-3.1-8b-instant",
+    response_format: { type: "json_object" },
     messages: [
       {
         role: "system",
@@ -237,5 +284,5 @@ Return ONLY valid JSON:
     .replace(/```json\n?/g, "")
     .replace(/```\n?/g, "")
     .trim();
-  return JSON.parse(raw);
+  return safeJsonParse(raw);
 };
