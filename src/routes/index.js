@@ -10,6 +10,7 @@ import companyRoutes from "../modules/company/Company.routes.js";
 import aiSettingsRoutes from "../modules/settings/AiSettings.routes.js";
 import skillsRoutes from "../modules/extra/skill.routes.js";
 import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
+import waitlistRoutes from "../modules/waitlist/Waitlist.routes.js";
 
 const router = express.Router();
 
@@ -24,5 +25,6 @@ router.use("/company", companyRoutes);
 router.use("/ai-settings", aiSettingsRoutes);
 router.use("/skills", skillsRoutes);
 router.use("/dashboard", dashboardRoutes);
+router.use("/waitlist", waitlistRoutes);
 
 export default router;

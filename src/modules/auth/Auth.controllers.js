@@ -10,6 +10,13 @@ import { generateOtp as generateOTP } from "../../utils/generateOtp.utils.js";
 import generateToken from "../../utils/generateToken.utils.js";
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
+import Config from "../../models/Config.js";
+
+// Returns true when the waitlist gate is active (defaults to true if key missing)
+const isWaitlistActive = async () => {
+  const doc = await Config.findOne({ key: "waitlist_active" });
+  return doc ? doc.value : true;
+};
 
 dotenv.config();
 
@@ -57,6 +64,15 @@ const sendOtpEmail = async (email, otp, name = "") => {
 //Controller for user registration
 const register = async (req, res) => {
   try {
+    if (await isWaitlistActive()) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "Registration is currently closed. We are in waitlist mode — sign up at /api/waitlist/join to get early access.",
+      );
+    }
+
     const { name, email, password, role = "admin" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
@@ -112,6 +128,16 @@ const login = async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) {
       return sendErrorRes(res, 400, null, "Invalid email or password");
+    }
+
+    // Waitlist gate — super-admin can always log in to manage settings
+    if (user.role !== "super-admin" && (await isWaitlistActive())) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "Login is currently closed. We are in waitlist mode — sign up at /api/waitlist/join to get early access.",
+      );
     }
 
     if (!user.isEmailVerified) {

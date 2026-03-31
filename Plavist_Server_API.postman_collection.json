@@ -44,6 +44,16 @@
       "key": "interviewToken",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "waitlistId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "razorpayOrderId",
+      "value": "",
+      "type": "string"
     }
   ],
   "auth": {
@@ -1338,6 +1348,250 @@
               "path": ["dashboard", "admin"]
             },
             "description": "Platform-wide dashboard — total users, companies, jobs, applications, interviews, charts by status, top companies, applications over 30 days, recent users and applications."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Waitlist",
+      "description": "Waitlist + Early Access payment system. While waitlist is active, register/login are blocked. Super admin can toggle waitlist, set price, manage entries.",
+      "item": [
+        {
+          "name": "Get Platform Config (Public)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/platform-config",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "platform-config"]
+            },
+            "description": "Returns whether waitlist is active, the early access price (in paise), and the cal.com booking URL."
+          }
+        },
+        {
+          "name": "Join Waitlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.entry && json.data.entry._id) {",
+                  "  pm.collectionVariables.set('waitlistId', json.data.entry._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"phone\": \"+919876543210\",\n  \"source\": \"landing-page\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "join"]
+            },
+            "description": "Sign up for the waitlist. Returns entry with _id. Duplicate emails return existing entry."
+          }
+        },
+        {
+          "name": "Check Email Status",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/check/john@example.com",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "check", "john@example.com"]
+            },
+            "description": "Check waitlist + payment status for a given email."
+          }
+        },
+        {
+          "name": "Create Payment Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.orderId) {",
+                  "  pm.collectionVariables.set('razorpayOrderId', json.data.orderId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/payment/order",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "payment", "order"]
+            },
+            "description": "Creates a Razorpay order for the early access fee. Returns orderId, amount, currency, and keyId to initialise the Razorpay checkout on the frontend."
+          }
+        },
+        {
+          "name": "Verify Payment",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"order_XXXXXXXXXXXXX\",\n  \"razorpay_payment_id\": \"pay_XXXXXXXXXXXXX\",\n  \"razorpay_signature\": \"HMAC_SIGNATURE_FROM_RAZORPAY\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/payment/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "payment", "verify"]
+            },
+            "description": "Verifies the Razorpay payment signature. On success, marks the entry as paid and returns the cal.com booking URL for the frontend to redirect to."
+          }
+        },
+        {
+          "name": "Get Admin Config (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/config",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "config"]
+            },
+            "description": "Returns all platform config keys: waitlist_active, early_access_price, cal_booking_url."
+          }
+        },
+        {
+          "name": "Update Config (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"waitlist_active\": false,\n  \"early_access_price\": 49900,\n  \"cal_booking_url\": \"https://cal.com/your-username/30min\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/config",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "config"]
+            },
+            "description": "Update platform config. Set waitlist_active=false to open registration. early_access_price is in paise (49900 = ₹499). Set cal_booking_url to your cal.com link."
+          }
+        },
+        {
+          "name": "Get Waitlist Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "stats"]
+            },
+            "description": "Stats: total, pending, paid, approved, rejected, total revenue in paise and rupees."
+          }
+        },
+        {
+          "name": "Get All Waitlist Entries (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/all?page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "all"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" },
+                { "key": "status", "value": "", "disabled": true },
+                { "key": "paymentStatus", "value": "", "disabled": true },
+                { "key": "search", "value": "", "disabled": true }
+              ]
+            },
+            "description": "Paginated list of all waitlist entries. Filter by status (pending/paid/approved/rejected), paymentStatus, or search by name/email."
+          }
+        },
+        {
+          "name": "Get Single Waitlist Entry (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/{{waitlistId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "{{waitlistId}}"]
+            }
+          }
+        },
+        {
+          "name": "Approve Early Access (Super Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/{{waitlistId}}/approve",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "{{waitlistId}}", "approve"]
+            },
+            "description": "Marks the entry as approved and sets earlyAccessGrantedAt timestamp."
+          }
+        },
+        {
+          "name": "Reject Entry (Super Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/{{waitlistId}}/reject",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "{{waitlistId}}", "reject"]
+            }
+          }
+        },
+        {
+          "name": "Update Admin Notes (Super Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Spoke on call — promising user, high priority.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/{{waitlistId}}/notes",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "{{waitlistId}}", "notes"]
+            }
+          }
+        },
+        {
+          "name": "Delete Waitlist Entry (Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/waitlist/admin/{{waitlistId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["waitlist", "admin", "{{waitlistId}}"]
+            }
           }
         }
       ]
