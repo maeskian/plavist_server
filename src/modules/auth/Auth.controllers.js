@@ -72,7 +72,7 @@ const register = async (req, res) => {
     await newOtp.save();
 
     // Send OTP via email (non-blocking)
-    sendOtpEmail(email, otp, name);
+    await sendOtpEmail(email, otp, name);
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
@@ -201,7 +201,7 @@ const forgotPassword = async (req, res) => {
     await newOtp.save();
 
     // Send OTP via email
-    sendOtpEmail(email, otp);
+    await sendOtpEmail(email, otp);
 
     sendSuccessRes(res, 200, "Password reset link sent successfully", { otp });
   } catch (error) {
@@ -272,7 +272,7 @@ const resendOtp = async (req, res) => {
     await newOtp.save();
 
     // Send OTP via email
-    sendOtpEmail(email, otp, user.name);
+    await sendOtpEmail(email, otp, user.name);
 
     sendSuccessRes(res, 200, "OTP sent successfully", { otp });
   } catch (error) {
