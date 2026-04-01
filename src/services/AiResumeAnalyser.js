@@ -22,7 +22,7 @@ CANDIDATE RESUME TEXT:
 ${extractedText}
 
 INSTRUCTIONS:
-1. Extract skills from the resume that match ONLY these allowed values: javascript, react, nodejs, mongodb, express, typescript, python, django, flask, java, spring boot, c++, html, css, tailwind, aws, docker, kubernetes, git, github, sql, postgresql, firebase, nextjs, redux, graphql, rest api, linux, figma, testing
+1. Extract ALL technical skills found in the resume (frameworks, languages, tools, platforms, etc.). Return skill names as lowercase strings, e.g. "flutter", "dart", "react native", "nodejs". Do not restrict to any fixed list — extract whatever is genuinely in the resume.
 2. Determine the candidate's experience level from: internship, entry-level, associate, mid-level, senior-level
 3. Extract a brief summary of the candidate's work experience (e.g. "3 years in full-stack development")
 4. Score the resume against the job:
@@ -32,38 +32,7 @@ INSTRUCTIONS:
 
 Return ONLY valid JSON with no extra text, comments, or markdown:
 {
-  "extractedSkills": [type: "string", enum: [
-        "javascript",
-        "react",
-        "nodejs",
-        "mongodb",
-        "express",
-        "typescript",
-        "python",
-        "django",
-        "flask",
-        "java",
-        "spring boot",
-        "c++",
-        "html",
-        "css",
-        "tailwind",
-        "aws",
-        "docker",
-        "kubernetes",
-        "git",
-        "github",
-        "sql",
-        "postgresql",
-        "firebase",
-        "nextjs",
-        "redux",
-        "graphql",
-        "rest api",
-        "linux",
-        "figma",
-        "testing",
-      ]],
+  "extractedSkills": ["string"],
   "experienceLevel": "string",
   "extractedExperience": "string",
   "aiResumeToJobAnalysis": {

@@ -1,5 +1,6 @@
 import Jobs from "../../models/Jobs.js";
 import Company from "../../models/Company.js";
+import Skill from "../../models/Skills.js";
 import { createAiJob } from "../../services/AiJobCreation.js";
 import { generateSlug } from "../../utils/generateSlug.utils.js";
 import {
@@ -10,6 +11,27 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import Application from "../../models/Application.js";
 import mongoose from "mongoose";
+
+// Normalize skills: lowercase + trim, remove blanks, deduplicate
+const normalizeSkills = (raw) => {
+  const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return [...new Set(arr.map((s) => s.toLowerCase().trim()).filter(Boolean))];
+};
+
+// Upsert skills into the Skills collection so they become discoverable
+const registerSkills = async (skills) => {
+  if (!skills.length) return;
+  await Skill.bulkWrite(
+    skills.map((name) => ({
+      updateOne: {
+        filter: { name },
+        update: { $setOnInsert: { name } },
+        upsert: true,
+      },
+    })),
+    { ordered: false },
+  );
+};
 
 //Controller for creating a job manually
 const createJob = async (req, res) => {
@@ -55,6 +77,9 @@ const createJob = async (req, res) => {
       return Array.isArray(val) ? val : [val];
     };
 
+    const normalizedSkills = normalizeSkills(skills);
+    await registerSkills(normalizedSkills);
+
     const newJob = await Jobs.create({
       title,
       slug,
@@ -65,7 +90,7 @@ const createJob = async (req, res) => {
       workType,
       experienceLevel,
       applicationDeadline,
-      skills: toArray(skills),
+      skills: normalizedSkills,
       location: locationObj,
       salary,
       disclosed,
@@ -148,6 +173,9 @@ const createJobWithAI = async (req, res) => {
       overrides,
     );
 
+    const normalizedSkills = normalizeSkills(aiJob.skills);
+    await registerSkills(normalizedSkills);
+
     const newJob = await Jobs.create({
       title: aiJob.title || title,
       slug,
@@ -157,7 +185,7 @@ const createJobWithAI = async (req, res) => {
       jobType,
       experienceLevel: aiJob.experienceLevel,
       applicationDeadline: aiJob.applicationDeadline,
-      skills: aiJob.skills,
+      skills: normalizedSkills,
       location: aiJob.location,
       salary: aiJob.salary,
       disclosed: aiJob.disclosed,

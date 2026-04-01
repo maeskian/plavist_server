@@ -1,0 +1,651 @@
+import Jobs from "../../models/Jobs.js";
+import Company from "../../models/Company.js";
+import Skill from "../../models/Skills.js";
+import { createAiJob } from "../../services/AiJobCreation.js";
+import { generateSlug } from "../../utils/generateSlug.utils.js";
+import {
+  sendSuccessRes,
+  sendErrorRes,
+  sendValidationRes,
+  sendPaginatedResponse,
+} from "../../utils/sendResponse.utils.js";
+import Application from "../../models/Application.js";
+import mongoose from "mongoose";
+
+// Normalize skills: lowercase + trim, remove blanks, deduplicate
+const normalizeSkills = (raw) => {
+  const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return [...new Set(arr.map((s) => s.toLowerCase().trim()).filter(Boolean))];
+};
+
+// Upsert skills into the Skills collection so they become discoverable
+const registerSkills = async (skills) => {
+  if (!skills.length) return;
+  await Skill.bulkWrite(
+    skills.map((name) => ({
+      updateOne: {
+        filter: { name },
+        update: { $setOnInsert: { name } },
+        upsert: true,
+      },
+    })),
+    { ordered: false },
+  );
+};
+
+//Controller for creating a job manually
+const createJob = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const {
+      title,
+      description,
+      mode,
+      workType,
+      experienceLevel,
+      applicationDeadline,
+      skills,
+      location,
+      salary,
+      disclosed,
+      equity,
+    } = req.body;
+
+    if (!title || !description) {
+      return sendValidationRes(res, null, "Title and description are required");
+    }
+
+    const slug = generateSlug(title);
+
+    const existingJob = await Jobs.findOne({ slug });
+    if (existingJob) {
+      return sendErrorRes(res, 400, null, "Job with this slug already exists");
+    }
+
+    const existingCompany = await Company.findOne({ createdBy: userId });
+
+    const locationObj = {};
+    if (location && typeof location === "object") {
+      if (location.address) locationObj.address = location.address;
+      if (location.city) locationObj.city = location.city;
+      if (location.state) locationObj.state = location.state;
+      if (location.zip) locationObj.zip = location.zip;
+    }
+
+    const toArray = (val) => {
+      if (!val) return [];
+      return Array.isArray(val) ? val : [val];
+    };
+
+    const normalizedSkills = normalizeSkills(skills);
+    await registerSkills(normalizedSkills);
+
+    const newJob = await Jobs.create({
+      title,
+      slug,
+      createdBy: userId,
+      companyId: existingCompany ? existingCompany._id : null,
+      description,
+      mode,
+      workType,
+      experienceLevel,
+      applicationDeadline,
+      skills: normalizedSkills,
+      location: locationObj,
+      salary,
+      disclosed,
+      equity,
+    });
+
+    sendSuccessRes(res, 201, "Job created successfully", { job: newJob });
+  } catch (error) {
+    console.error("Error in createJob controller:", error);
+    sendErrorRes(res, 500, error, "Failed to create job");
+  }
+};
+
+//Controller for creating a job with AI
+const createJobWithAI = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const {
+      title,
+      description,
+      jobType,
+      mode,
+      workType,
+      experienceLevel,
+      applicationDeadline,
+      skills,
+      location,
+      salary,
+      disclosed,
+      equity,
+    } = req.body;
+
+    if (!title || !description || !jobType) {
+      return sendValidationRes(
+        res,
+        null,
+        "Title, description, and jobType are required",
+      );
+    }
+
+    const slug = generateSlug(title);
+
+    const existingJob = await Jobs.findOne({ slug });
+    if (existingJob) {
+      return sendErrorRes(res, 400, null, "Job with this slug already exists");
+    }
+
+    const existingCompany = await Company.findOne({ createdBy: userId });
+    if (!existingCompany) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "No company found for the user. Please create a company first.",
+      );
+    }
+
+    // Build overrides from user-provided optional fields so AI respects them
+    const overrides = { workType };
+    if (mode) overrides.mode = mode;
+    if (experienceLevel) overrides.experienceLevel = experienceLevel;
+    if (applicationDeadline)
+      overrides.applicationDeadline = applicationDeadline;
+    if (skills) overrides.skills = Array.isArray(skills) ? skills : [skills];
+    if (
+      location &&
+      typeof location === "object" &&
+      Object.keys(location).length > 0
+    )
+      overrides.location = location;
+    if (salary !== undefined) overrides.salary = salary;
+    if (disclosed !== undefined) overrides.disclosed = disclosed;
+    if (equity !== undefined) overrides.equity = equity;
+
+    const aiJob = await createAiJob(
+      title,
+      description,
+      slug,
+      jobType,
+      overrides,
+    );
+
+    const normalizedSkills = normalizeSkills(aiJob.skills);
+    await registerSkills(normalizedSkills);
+
+    const newJob = await Jobs.create({
+      title: aiJob.title || title,
+      slug,
+      description: aiJob.description || description,
+      mode: aiJob.mode,
+      workType: aiJob.workType,
+      jobType,
+      experienceLevel: aiJob.experienceLevel,
+      applicationDeadline: aiJob.applicationDeadline,
+      skills: normalizedSkills,
+      location: aiJob.location,
+      salary: aiJob.salary,
+      disclosed: aiJob.disclosed,
+      equity: aiJob.equity,
+      createdBy: userId,
+      companyId: existingCompany._id,
+      status: "draft",
+    });
+    sendSuccessRes(res, 201, "Job created with AI successfully", {
+      job: newJob,
+    });
+  } catch (error) {
+    console.error("Error in createJobWithAI controller:", error);
+    sendErrorRes(res, 500, error, "Failed to create job with AI");
+  }
+};
+
+//Controller for getting jobs created by me
+const getMyJobs = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { page, limit, search, skills, experienceLevel, workType } =
+      req.query;
+
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 10;
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { description: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    if (skills) {
+      const skillsArray = Array.isArray(skills)
+        ? skills.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : skills.split(",").map((s) => s.trim());
+      filter.skills = { $in: skillsArray };
+    }
+
+    if (experienceLevel) {
+      filter.experienceLevel = experienceLevel;
+    }
+
+    if (workType) {
+      filter.workType = workType;
+    }
+
+    filter.createdBy = userId;
+
+    const myJobs = await Jobs.find(filter)
+      .skip(skip)
+      .limit(limitNum)
+      .sort({ createdAt: -1 });
+
+    //Get Total count for pagination
+    const total = await Jobs.countDocuments(filter);
+
+    // Pagination calculations
+    const totalPages = Math.ceil(total / limitNum);
+    const hasNextPage = pageNum < totalPages;
+    const hasPrevPage = pageNum > 1;
+
+    sendPaginatedResponse(
+      res,
+      myJobs,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage,
+        hasPrevPage,
+      },
+      "My jobs fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getMyJobs controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch my jobs");
+  }
+};
+
+//Controller for getting all jobs
+const getJobs = async (req, res) => {
+  try {
+    const {
+      page,
+      limit,
+      search,
+      skills,
+      experienceLevel,
+      workType,
+      createdAt,
+    } = req.query;
+
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 10;
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { description: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    if (skills) {
+      const skillsArray = Array.isArray(skills)
+        ? skills.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : skills.split(",").map((s) => s.trim());
+      filter.skills = { $in: skillsArray };
+    }
+
+    if (experienceLevel) {
+      const experienceLevels = Array.isArray(experienceLevel)
+        ? experienceLevel.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : experienceLevel.split(",").map((s) => s.trim());
+      filter.experienceLevel = { $in: experienceLevels };
+    }
+
+    if (workType) {
+      const workTypes = Array.isArray(workType)
+        ? workType.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : workType.split(",").map((s) => s.trim());
+      filter.workType = { $in: workTypes };
+    }
+
+    if (createdAt) {
+      const date = new Date(createdAt);
+      const nextDate = new Date(date);
+      nextDate.setDate(nextDate.getDate() + 1);
+      filter.createdAt = { $gte: date, $lt: nextDate };
+    }
+
+    const jobs = await Jobs.find(filter)
+      .skip(skip)
+      .limit(limitNum)
+      .sort({ createdAt: -1 });
+
+    //Get Total count for pagination
+    const total = await Jobs.countDocuments(filter);
+
+    // Pagination calculations
+    const totalPages = Math.ceil(total / limitNum);
+    const hasNextPage = pageNum < totalPages;
+    const hasPrevPage = pageNum > 1;
+
+    sendPaginatedResponse(
+      res,
+      jobs,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage,
+        hasPrevPage,
+      },
+      "Jobs fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getJobs controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch jobs");
+  }
+};
+
+//Controller for getting a job by ID
+const getJobById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return sendErrorRes(res, 400, null, "Job ID is required");
+    }
+    const job = await Jobs.findById(id).populate(
+      "companyId",
+      "name description logo size industry socialMedia location",
+    );
+    if (!job) {
+      return sendErrorRes(res, 404, null, "Job not found");
+    }
+    sendSuccessRes(res, 200, "Job fetched successfully", job);
+  } catch (error) {
+    console.error("Error in getJobById controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch job");
+  }
+};
+
+//Controller for updating a job like status and all other details
+const updateJob = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return sendErrorRes(res, 400, null, "Job ID is required");
+    }
+
+    const job = await Jobs.findByIdAndUpdate(id, req.body, { new: true });
+    if (!job) {
+      return sendErrorRes(res, 404, null, "Job not found");
+    }
+
+    sendSuccessRes(res, 200, "Job updated successfully", job);
+  } catch (error) {
+    console.error("Error in updateJob controller:", error);
+    sendErrorRes(res, 500, error, "Failed to update job");
+  }
+};
+
+//Controller for deleting a job
+const deleteJob = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return sendErrorRes(res, 400, null, "Job ID is required");
+    }
+
+    const job = await Jobs.findByIdAndDelete(id);
+    if (!job) {
+      return sendErrorRes(res, 404, null, "Job not found");
+    }
+
+    sendSuccessRes(res, 200, "Job deleted successfully", job);
+  } catch (error) {
+    console.error("Error in deleteJob controller:", error);
+    sendErrorRes(res, 500, error, "Failed to delete job");
+  }
+};
+
+//Get Job Stats - Number of Total Appplications, Pending Applications, SHortlisted application, AI Interview Done
+const singleJobStat = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    if (!id) {
+      return sendErrorRes(res, 400, null, "Job ID is required");
+    }
+
+    const job = await Jobs.findById({ _id: id, createdBy: userId });
+    if (!job) {
+      return sendErrorRes(res, 404, null, "Job not found");
+    }
+
+    //this aggregation will give us total applications, pending applications, shortlisted applications and ai interviews done for a particular job
+    const statsAgg = await Application.aggregate([
+      //Here $match is used to filter applications for the particular jobId
+      { $match: { jobId: new mongoose.Types.ObjectId(id) } },
+
+      //Here we are grouping the applications and calculating the total applications, pending applications, shortlisted applications and ai interviews done using $sum and $cond
+      {
+        $group: {
+          //_id : null means we are grouping all the applications together, we can also group by jobId if we want stats for multiple jobs in one go
+          _id: null,
+          totalApplications: { $sum: 1 },
+          pendingApplications: {
+            $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+          },
+          shortlistedApplications: {
+            $sum: { $cond: [{ $eq: ["$status", "shortlisted"] }, 1, 0] },
+          },
+          aiInterviewsDone: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_interview_complete"] }, 1, 0],
+            },
+          },
+          ai_shortlisted: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_shortlisted"] }, 1, 0],
+            },
+          },
+          ai_rejected: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "ai_rejected"] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalApplications: 0,
+      pendingApplications: 0,
+      shortlistedApplications: 0,
+      ai_shortlisted: 0,
+      ai_rejected: 0,
+    };
+
+    sendSuccessRes(res, 200, "Job stats fetched successfully", stats);
+  } catch (error) {
+    console.log("Error while getting Single Job Stat:", error);
+    return sendErrorRes(res, 500, error, "Failed to get job stats");
+  }
+};
+
+//Get Stats for all Jobs created by me - Total Jobs, Total Published Jobs, Total Draft Jobs, Total Closed Jobs, Total Paused Jobs
+const jobsStats = async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const statsAgg = await Jobs.aggregate([
+      {
+        $match: {
+          createdBy: new mongoose.Types.ObjectId(userId),
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalJobs: { $sum: 1 },
+
+          totalPublishedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "published"] }, 1, 0],
+            },
+          },
+
+          totalDraftJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "draft"] }, 1, 0],
+            },
+          },
+
+          totalClosedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "closed"] }, 1, 0],
+            },
+          },
+
+          totalPausedJobs: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "paused"] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalJobs: 0,
+      totalPublishedJobs: 0,
+      totalDraftJobs: 0,
+      totalClosedJobs: 0,
+      totalPausedJobs: 0,
+    };
+
+    return sendSuccessRes(res, 200, "Jobs stats fetched successfully", stats);
+  } catch (error) {
+    console.log("Error while getting all Jobs Stats: ", error);
+    return sendErrorRes(res, 500, error, "Failed to get jobs stats");
+  }
+};
+
+// ─── Super Admin: Get ALL jobs across all companies ───
+const getAllJobsAdmin = async (req, res) => {
+  try {
+    const { page, limit, search, status, experienceLevel, workType } =
+      req.query;
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 10;
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = {};
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { description: { $regex: search, $options: "i" } },
+      ];
+    }
+    if (status) filter.status = status;
+    if (experienceLevel) filter.experienceLevel = experienceLevel;
+    if (workType) filter.workType = workType;
+
+    const [jobs, total] = await Promise.all([
+      Jobs.find(filter)
+        .populate("companyId", "name")
+        .populate("createdBy", "name email")
+        .skip(skip)
+        .limit(limitNum)
+        .sort({ createdAt: -1 }),
+      Jobs.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(total / limitNum);
+    sendPaginatedResponse(
+      res,
+      jobs,
+      {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1,
+      },
+      "All jobs fetched successfully",
+    );
+  } catch (error) {
+    console.error("Error in getAllJobsAdmin controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch all jobs");
+  }
+};
+
+// ─── Super Admin: Platform-wide job stats ───
+const jobsStatsAdmin = async (req, res) => {
+  try {
+    const statsAgg = await Jobs.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalJobs: { $sum: 1 },
+          totalPublishedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] },
+          },
+          totalDraftJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "draft"] }, 1, 0] },
+          },
+          totalClosedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "closed"] }, 1, 0] },
+          },
+          totalPausedJobs: {
+            $sum: { $cond: [{ $eq: ["$status", "paused"] }, 1, 0] },
+          },
+        },
+      },
+    ]);
+
+    const stats = statsAgg[0] || {
+      totalJobs: 0,
+      totalPublishedJobs: 0,
+      totalDraftJobs: 0,
+      totalClosedJobs: 0,
+      totalPausedJobs: 0,
+    };
+
+    return sendSuccessRes(
+      res,
+      200,
+      "Platform jobs stats fetched successfully",
+      stats,
+    );
+  } catch (error) {
+    console.log("Error while getting admin jobs stats:", error);
+    return sendErrorRes(res, 500, error, "Failed to get platform jobs stats");
+  }
+};
+
+export {
+  createJob,
+  createJobWithAI,
+  getMyJobs,
+  getJobs,
+  getJobById,
+  updateJob,
+  deleteJob,
+  singleJobStat,
+  jobsStats,
+  getAllJobsAdmin,
+  jobsStatsAdmin,
+};

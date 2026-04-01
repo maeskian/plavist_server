@@ -13,7 +13,7 @@ import {
   singleJobStat,
   getAllJobsAdmin,
   jobsStatsAdmin,
-} from "./Jobs.controllers.js";
+} from "./Jobs.controller.js";
 
 const router = Router();
 

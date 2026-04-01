@@ -3,9 +3,29 @@ import { PDFParse } from "pdf-parse";
 import fs from "fs";
 import Jobs from "../models/Jobs.js";
 import Application from "../models/Application.js";
+import Skill from "../models/Skills.js";
 import { aiResumeAnalysis } from "../services/AiResumeAnalyser.js";
 
 const connection = { host: "127.0.0.1", port: 6379 };
+
+const normalizeSkills = (raw) => {
+  const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return [...new Set(arr.map((s) => s.toLowerCase().trim()).filter(Boolean))];
+};
+
+const registerSkills = async (skills) => {
+  if (!skills.length) return;
+  await Skill.bulkWrite(
+    skills.map((name) => ({
+      updateOne: {
+        filter: { name },
+        update: { $setOnInsert: { name } },
+        upsert: true,
+      },
+    })),
+    { ordered: false },
+  );
+};
 
 const worker = new Worker(
   "ai-resume-analysis",
@@ -53,10 +73,13 @@ const worker = new Worker(
       );
 
       //Update the Application with the AI Analysis results
+      const normalizedSkills = normalizeSkills(aiData.extractedSkills);
+      await registerSkills(normalizedSkills);
+
       await Application.findByIdAndUpdate(applicationId, {
         $set: {
           analysisResume: "completed",
-          extractedSkills: aiData.extractedSkills,
+          extractedSkills: normalizedSkills,
           extractedExperience: aiData.extractedExperience,
           experienceLevel: aiData.experienceLevel,
           "aiResumeToJobAnalysis.aiScore": aiData.aiResumeToJobAnalysis.aiScore,

@@ -70,7 +70,7 @@ INSTRUCTIONS:
 - For any field listed above as user-provided, return it EXACTLY as specified — do not infer or modify it.
 - For fields NOT listed above, infer the best fitting value from the job title and description.
 - Set the applicationDeadline to 10 days from today (${today}) UNLESS it is already provided above.
-- Choose relevant skills ONLY from this allowed list (unless skills are already provided above): javascript, react, nodejs, mongodb, express, typescript, python, django, flask, java, spring boot, c++, html, css, tailwind, aws, docker, kubernetes, git, github, sql, postgresql, firebase, nextjs, redux, graphql, rest api, linux, figma, testing
+- Choose all relevant technical skills required for this role (unless skills are already provided above). Return skill names as lowercase strings with no extra capitalisation (e.g. "flutter", "dart", "react native", "nodejs", "python"). You may include any technology relevant to the role — do not restrict yourself to a fixed list.
 - ${salaryInstructions}
 - ${locationInstructions}
 - disclosed should be true if salary is shown publicly, false otherwise.
