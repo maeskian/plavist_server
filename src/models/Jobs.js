@@ -41,6 +41,10 @@ const jobsSchema = new Schema(
       enum: ["full-time", "part-time", "contract", "freelance"],
       required: true,
     },
+    jobType: {
+      type: String,
+      enum: ["Indian", "World Wide"],
+    },
     experienceLevel: {
       type: String,
       enum: [

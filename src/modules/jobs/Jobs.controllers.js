@@ -83,10 +83,27 @@ const createJob = async (req, res) => {
 const createJobWithAI = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { title, description } = req.body;
+    const {
+      title,
+      description,
+      jobType,
+      mode,
+      workType,
+      experienceLevel,
+      applicationDeadline,
+      skills,
+      location,
+      salary,
+      disclosed,
+      equity,
+    } = req.body;
 
-    if (!title || !description) {
-      return sendValidationRes(res, null, "Title and description are required");
+    if (!title || !description || !jobType) {
+      return sendValidationRes(
+        res,
+        null,
+        "Title, description, and jobType are required",
+      );
     }
 
     const slug = generateSlug(title);
@@ -106,7 +123,30 @@ const createJobWithAI = async (req, res) => {
       );
     }
 
-    const aiJob = await createAiJob(title, description, slug);
+    // Build overrides from user-provided optional fields so AI respects them
+    const overrides = { workType };
+    if (mode) overrides.mode = mode;
+    if (experienceLevel) overrides.experienceLevel = experienceLevel;
+    if (applicationDeadline)
+      overrides.applicationDeadline = applicationDeadline;
+    if (skills) overrides.skills = Array.isArray(skills) ? skills : [skills];
+    if (
+      location &&
+      typeof location === "object" &&
+      Object.keys(location).length > 0
+    )
+      overrides.location = location;
+    if (salary !== undefined) overrides.salary = salary;
+    if (disclosed !== undefined) overrides.disclosed = disclosed;
+    if (equity !== undefined) overrides.equity = equity;
+
+    const aiJob = await createAiJob(
+      title,
+      description,
+      slug,
+      jobType,
+      overrides,
+    );
 
     const newJob = await Jobs.create({
       title: aiJob.title || title,
@@ -114,6 +154,7 @@ const createJobWithAI = async (req, res) => {
       description: aiJob.description || description,
       mode: aiJob.mode,
       workType: aiJob.workType,
+      jobType,
       experienceLevel: aiJob.experienceLevel,
       applicationDeadline: aiJob.applicationDeadline,
       skills: aiJob.skills,
@@ -237,11 +278,17 @@ const getJobs = async (req, res) => {
     }
 
     if (experienceLevel) {
-      filter.experienceLevel = experienceLevel;
+      const experienceLevels = Array.isArray(experienceLevel)
+        ? experienceLevel.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : experienceLevel.split(",").map((s) => s.trim());
+      filter.experienceLevel = { $in: experienceLevels };
     }
 
     if (workType) {
-      filter.workType = workType;
+      const workTypes = Array.isArray(workType)
+        ? workType.flatMap((s) => s.split(",").map((t) => t.trim()))
+        : workType.split(",").map((s) => s.trim());
+      filter.workType = { $in: workTypes };
     }
 
     if (createdAt) {
