@@ -9,8 +9,11 @@ import {
   sendErrorRes,
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
-import nodemailer from "nodemailer";
 import { createQueue } from "../../helpers/createQueue.js";
+import {
+  sendInterviewInviteEmail,
+  sendInterviewCompleteEmail,
+} from "../../services/mail.service.js";
 
 import Groq from "groq-sdk";
 import dotenv from "dotenv";
@@ -22,17 +25,6 @@ import {
 dotenv.config();
 
 const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
-
-// Email configuration
-const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASSWORD,
-  },
-});
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -90,28 +82,11 @@ const scheduleInterview = async (applicationId) => {
     const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${newInterview.token}`;
 
     try {
-      await transporter.sendMail({
-        from: process.env.EMAIL_USER || "whoshriyansh@gmail.com",
+      await sendInterviewInviteEmail({
         to: application.applicantEmail,
-        subject: `AI Interview Invitation - ${job.title}`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #007bff;">🎉 Congratulations! You've been shortlisted</h2>
-            <p>Dear ${application.applicantName},</p>
-            <p>We're excited to inform you that your application for <strong>${job.title}</strong> has been shortlisted!</p>
-            <p>Please complete your AI interview by clicking the button below:</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${interviewUrl}" 
-                 style="display:inline-block;padding:15px 30px;background-color:#007bff;color:#fff;text-decoration:none;border-radius:5px;font-weight:bold;">
-                Start AI Interview
-              </a>
-            </div>
-            <p style="color: #666; font-size: 14px;">
-              This link will remain active for 7 days. The interview typically takes 15-20 minutes.
-            </p>
-            <p>Good luck!</p>
-          </div>
-        `,
+        candidateName: application.applicantName,
+        jobTitle: job.title,
+        interviewUrl,
       });
       console.log(
         `[AutoSchedule] ✅ Interview email sent to ${application.applicantEmail}`,
@@ -581,6 +556,13 @@ const handleInterviewConversation = async (req, res) => {
       existingInterview.completedAt = new Date();
       await existingInterview.save();
 
+      const timeTaken = existingInterview.startedAt
+        ? Math.round(
+            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+              60000,
+          )
+        : null;
+
       // Queue final analysis
       await aiFinalAnalysisQueue.add("generate-final-analysis", {
         interviewId: existingInterview._id.toString(),
@@ -588,27 +570,12 @@ const handleInterviewConversation = async (req, res) => {
 
       // Send completion email
       try {
-        const timeTaken = existingInterview.startedAt
-          ? Math.round(
-              (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-                60000,
-            )
-          : null;
-
-        await transporter.sendMail({
-          from: process.env.EMAIL_USER,
+        await sendInterviewCompleteEmail({
           to: existingInterview.candidateEmail,
-          subject: `Interview Completed — ${job.title}`,
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #007bff;">Interview Completed</h2>
-              <p>Dear ${existingInterview.candidateName},</p>
-              <p>Thank you for completing your AI interview for <strong>${job.title}</strong>.</p>
-              ${timeTaken ? `<p>Time taken: <strong>${timeTaken} minutes</strong></p>` : ""}
-              <p>Your responses are being analyzed by our AI. You will hear back from the hiring team soon.</p>
-              <p>Best regards,<br/>${existingInterview.companyId?.name || "The Hiring Team"}</p>
-            </div>
-          `,
+          candidateName: existingInterview.candidateName,
+          jobTitle: job.title,
+          companyName: existingInterview.companyId?.name,
+          timeTaken,
         });
       } catch (emailError) {
         console.error(
@@ -708,20 +675,12 @@ const endInterview = async (req, res) => {
 
     // Send completion email
     try {
-      await transporter.sendMail({
-        from: process.env.EMAIL_USER,
+      await sendInterviewCompleteEmail({
         to: existingInterview.candidateEmail,
-        subject: `Interview Completed — ${existingInterview.jobId?.title || "Position"}`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #007bff;">Interview Completed</h2>
-            <p>Dear ${existingInterview.candidateName},</p>
-            <p>Your AI interview for <strong>${existingInterview.jobId?.title || "the position"}</strong> has been submitted.</p>
-            ${timeTaken ? `<p>Time taken: <strong>${timeTaken} minutes</strong></p>` : ""}
-            <p>Your responses are being analyzed. You will hear back from the hiring team soon.</p>
-            <p>Best regards,<br/>${existingInterview.companyId?.name || "The Hiring Team"}</p>
-          </div>
-        `,
+        candidateName: existingInterview.candidateName,
+        jobTitle: existingInterview.jobId?.title || "the position",
+        companyName: existingInterview.companyId?.name,
+        timeTaken,
       });
     } catch (emailError) {
       console.error(

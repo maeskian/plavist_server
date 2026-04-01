@@ -1,5 +1,4 @@
 import bcrypt from "bcryptjs";
-import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import {
   sendSuccessRes,
@@ -11,6 +10,7 @@ import generateToken from "../../utils/generateToken.utils.js";
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
 import Config from "../../models/Config.js";
+import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 
 // Returns true when the waitlist gate is active (defaults to true if key missing)
 const isWaitlistActive = async () => {
@@ -20,39 +20,9 @@ const isWaitlistActive = async () => {
 
 dotenv.config();
 
-// Email configuration (same as Interview.controllers.js)
-const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASSWORD,
-  },
-});
-
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: email,
-      subject: "Your Plavist Verification Code",
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #007bff;">🔐 Email Verification</h2>
-          ${name ? `<p>Hi ${name},</p>` : "<p>Hi,</p>"}
-          <p>Your verification code is:</p>
-          <div style="text-align: center; margin: 30px 0;">
-            <span style="display:inline-block;padding:15px 30px;background-color:#007bff;color:#fff;border-radius:5px;font-weight:bold;font-size:24px;letter-spacing:6px;">
-              ${otp}
-            </span>
-          </div>
-          <p style="color: #666; font-size: 14px;">
-            This code will expire in 10 minutes. If you didn't request this, please ignore this email.
-          </p>
-        </div>
-      `,
-    });
+    await _sendOtpEmail(email, otp, name);
     console.log(`[Auth] ✅ OTP email sent to ${email}`);
   } catch (err) {
     console.error(
