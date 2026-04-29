@@ -16,6 +16,7 @@ const CorsOptions = {
     "https://plavist-client.vercel.app",
     "http://localhost:3000",
     "http://localhost:3001",
+    "https://www.plavist.com",
   ],
   credentials: true,
 };
