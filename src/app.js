@@ -17,6 +17,8 @@ const CorsOptions = {
     "http://localhost:3000",
     "http://localhost:3001",
     "https://www.plavist.com",
+    "https://plavist.com",
+    "http://plavist.com"
   ],
   credentials: true,
 };
