@@ -1,19 +1,5 @@
 import { Schema, model } from "mongoose";
-
-export const locationSchema = new Schema({
-  address: {
-    type: String,
-  },
-  city: {
-    type: String,
-  },
-  state: {
-    type: String,
-  },
-  zip: {
-    type: String,
-  },
-});
+import { locationSchema } from "./utils/Location.js";
 
 const jobsSchema = new Schema(
   {

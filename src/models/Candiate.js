@@ -1,5 +1,9 @@
 import { Schema, model } from "mongoose";
-
+import JobPreference from "./JobPreference.js";
+/**
+ * This will have all the below details
+ * fullname, username, email, phone number, work experience, social links, certificates, Educationn, profileScore, isVerified
+ */
 const SocialLinkSchema = new Schema({
   platform: {
     type: String,
@@ -13,11 +17,11 @@ const SocialLinkSchema = new Schema({
 });
 
 const WorkExperienceSchema = new Schema({
-  CompanyName: String,
-  Role: String,
-  StartDate: Date,
-  EndDate: Date,
-  Description: String,
+  companyName: String,
+  role: String,
+  startDate: Date,
+  endDate: Date,
+  description: String,
   isCurrent: {
     type: Boolean,
     default: false,
@@ -25,10 +29,19 @@ const WorkExperienceSchema = new Schema({
 });
 
 const EducationSchema = new Schema({
-  Degree: String,
-  Institution: String,
-  GraduationYear: Number,
-  Description: String,
+  degree: String,
+  institution: String,
+  graduationYear: Number,
+  description: String,
+});
+
+const ExperienceYears = new Schema({
+  years: Number,
+  months: Number,
+  isFresher: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 const candidateSchema = new Schema(
@@ -67,11 +80,7 @@ const candidateSchema = new Schema(
       ],
       required: true,
     },
-    preferredWorkType: {
-      type: String,
-      enum: ["full-time", "part-time", "contract", "freelance"],
-      required: true,
-    },
+    experienceYears: ExperienceYears,
     resume: {
       type: String,
       default: "",
@@ -79,6 +88,14 @@ const candidateSchema = new Schema(
     workExperince: [WorkExperienceSchema],
     education: [EducationSchema],
     socialLinks: [SocialLinkSchema],
+    profileScore: {
+      type: Number,
+      default: 0,
+    },
+    jobPreference: {
+      type: Schema.Types.ObjectId,
+      ref: "JobPreference",
+    },
     isActive: {
       type: Boolean,
       default: true,

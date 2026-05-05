@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-import { locationSchema } from "./Jobs.js";
+import { locationSchema } from "./utils/Location.js";
 
 const socialMediaLogo = {
   linkedin: {
