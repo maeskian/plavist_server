@@ -114,10 +114,10 @@ const upsertJobPreference = async (req, res) => {
       jobPrefDoc = await JobPreference.findByIdAndUpdate(
         candidate.jobPreference,
         {
-          experiencePreference,
-          workTypePreference,
-          companySizePreference,
-          industryPreference,
+          experiencePreference: normalizeToArray(experiencePreference),
+          workTypePreference: normalizeToArray(workTypePreference),
+          companySizePreference: normalizeToArray(companySizePreference),
+          industryPreference: normalizeToArray(industryPreference),
           locationPreference: normalizeToArray(locationPreference),
         },
         { new: true },
@@ -127,10 +127,10 @@ const upsertJobPreference = async (req, res) => {
       jobPrefDoc = await JobPreference.create({
         userId,
         candidateId: candidate._id,
-        experiencePreference,
-        workTypePreference,
-        companySizePreference,
-        industryPreference,
+        experiencePreference: normalizeToArray(experiencePreference),
+        workTypePreference: normalizeToArray(workTypePreference),
+        companySizePreference: normalizeToArray(companySizePreference),
+        industryPreference: normalizeToArray(industryPreference),
         locationPreference: normalizeToArray(locationPreference),
       });
 
@@ -179,21 +179,21 @@ const getAllCandidates = async (req, res) => {
       const skillsArray = Array.isArray(skills)
         ? skills.flatMap((s) => s.split(",").map((t) => t.trim()))
         : skills.split(",").map((s) => s.trim());
-      filter.skills = { $in: skillsArray };
+      filters.skills = { $in: skillsArray };
     }
 
     if (experienceLevel) {
       const experienceLevels = Array.isArray(experienceLevel)
         ? experienceLevel.flatMap((s) => s.split(",").map((t) => t.trim()))
         : experienceLevel.split(",").map((s) => s.trim());
-      filter.experienceLevel = { $in: experienceLevels };
+      filters.experienceLevel = { $in: experienceLevels };
     }
 
     if (createdAt) {
       const date = new Date(createdAt);
       const nextDate = new Date(date);
       nextDate.setDate(nextDate.getDate() + 1);
-      filter.createdAt = { $gte: date, $lt: nextDate };
+      filters.createdAt = { $gte: date, $lt: nextDate };
     }
 
     if (minScore || maxScore) {
@@ -221,7 +221,7 @@ const getAllCandidates = async (req, res) => {
       .populate("jobPreference")
       .sort({ createdAt: -1 });
 
-    const total = await Candidate.countDocuments(filter);
+    const total = await Candidate.countDocuments(filters);
 
     // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
@@ -387,6 +387,7 @@ const updateCandidate = async (req, res) => {
 
 export {
   createCandidate,
+  upsertJobPreference,
   getAllCandidates,
   getMyProfile,
   getCandidateById,

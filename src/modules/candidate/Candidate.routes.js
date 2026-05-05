@@ -9,7 +9,8 @@ import {
   updateCandidate,
   deleteMyProfile,
   toggleCandidateStatus,
-} from "./Candiate.controllers.js";
+  upsertJobPreference,
+} from "./Candidate.controllers.js";
 
 const router = Router();
 
@@ -18,6 +19,8 @@ router.get("/me", verifyToken, getMyProfile);
 
 //Create Candidate Route
 router.post("/create", verifyToken, createCandidate);
+
+router.post("/job-preference", verifyToken, upsertJobPreference);
 
 //Get Candidates Route
 router.get(
@@ -37,9 +40,6 @@ router.get(
 
 //Update Candidate Route
 router.put("/:id", verifyToken, updateCandidate);
-
-// Get my profile
-router.get("/me", verifyToken, getMyProfile);
 
 // Delete my profile
 router.delete("/me", verifyToken, deleteMyProfile);

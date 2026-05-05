@@ -1,7 +1,6 @@
 import express from "express";
 import authRoutes from "../modules/auth/Auth.routes.js";
 import userRoutes from "../modules/users/User.routes.js";
-import candidateRoutes from "../modules/candiate/Candiate.routes.js";
 import interviewRoutes from "../modules/interview/Interview.routes.js";
 import jobsRoutes from "../modules/jobs/Jobs.routes.js";
 import questionRoutes from "../modules/question/Question.routes.js";
@@ -11,6 +10,7 @@ import aiSettingsRoutes from "../modules/settings/AiSettings.routes.js";
 import skillsRoutes from "../modules/extra/skill.routes.js";
 import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
 import waitlistRoutes from "../modules/waitlist/Waitlist.routes.js";
+import candidateRoutes from "../modules/candidate/Candidate.routes.js";
 
 const router = express.Router();
 

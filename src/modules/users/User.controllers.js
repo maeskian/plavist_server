@@ -68,7 +68,7 @@ const getUserById = async (req, res) => {
     }
 
     let candidateProfile = null;
-    if (user.role === "candiate") {
+    if (user.role === "candidate") {
       candidateProfile = await Candidate.findOne({ userId: user._id });
     }
 
@@ -184,7 +184,7 @@ const getUserProfile = async (req, res) => {
     }
 
     let candidateProfile = null;
-    if (user.role === "candiate") {
+    if (user.role === "candidate") {
       candidateProfile = await Candidate.findOne({ userId: user._id });
     }
 
