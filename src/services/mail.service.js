@@ -103,3 +103,34 @@ export const sendInterviewCompleteEmail = async ({
     `,
   });
 };
+
+export const sendGeneralInterviewInviteEmail = async ({
+  to,
+  candidateName,
+  interviewUrl,
+}) => {
+  await brevoSend({
+    to,
+    subject: "Complete Your General Interview - Plavist",
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #007bff;">👋 Welcome to Plavist!</h2>
+        <p>Hi ${candidateName},</p>
+        <p>Thank you for creating your profile. To unlock job applications and enter the talent pool, you must complete your <strong>General Interview</strong>.</p>
+        <p>This interview takes about 15-20 minutes and tests communication + basic problem-solving skills.</p>
+        
+        <div style="text-align: center; margin: 30px 0;">
+          <a href="${interviewUrl}"
+             style="display:inline-block;padding:15px 30px;background-color:#007bff;color:#fff;text-decoration:none;border-radius:5px;font-weight:bold;">
+            Start General Interview
+          </a>
+        </div>
+
+        <p style="color: #666; font-size: 14px;">
+          This link is valid for 7 days. You can also access it from your dashboard anytime.
+        </p>
+        <p>Good luck!</p>
+      </div>
+    `,
+  });
+};

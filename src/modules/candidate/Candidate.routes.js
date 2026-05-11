@@ -3,48 +3,45 @@ import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   createCandidate,
-  getAllCandidates,
+  updateCandidateProfile,
+  updateSocialLinks,
+  updateWorkExperience,
+  updateEducation,
+  updateResume,
+  upsertJobPreference,
   getMyProfile,
   getCandidateById,
-  updateCandidate,
-  deleteMyProfile,
+  getAllCandidates,
   toggleCandidateStatus,
-  upsertJobPreference,
+  deleteMyProfile,
 } from "./Candidate.controllers.js";
 
 const router = Router();
 
-//Get Candidates created own profile (must be before /:id)
-router.get("/me", verifyToken, getMyProfile);
-
-//Create Candidate Route
+// Candidate self routes
 router.post("/create", verifyToken, createCandidate);
-
+router.get("/me", verifyToken, getMyProfile);
+router.patch("/profile", verifyToken, updateCandidateProfile);
+router.patch("/social", verifyToken, updateSocialLinks);
+router.patch("/work-experience", verifyToken, updateWorkExperience);
+router.patch("/education", verifyToken, updateEducation);
+router.post("/resume", verifyToken, updateResume); // multer middleware here in real
 router.post("/job-preference", verifyToken, upsertJobPreference);
+router.delete("/me", verifyToken, deleteMyProfile);
 
-//Get Candidates Route
+// Admin routes
 router.get(
   "/",
   verifyToken,
   verifyRole("super-admin", "admin"),
   getAllCandidates,
 );
-
-//Get Candidate Route
 router.get(
   "/:id",
   verifyToken,
   verifyRole("super-admin", "admin"),
   getCandidateById,
 );
-
-//Update Candidate Route
-router.put("/:id", verifyToken, updateCandidate);
-
-// Delete my profile
-router.delete("/me", verifyToken, deleteMyProfile);
-
-// Toggle status (super admin)
 router.patch(
   "/status/:id",
   verifyToken,

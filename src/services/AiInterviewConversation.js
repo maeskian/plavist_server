@@ -3,17 +3,13 @@ import Groq from "groq-sdk";
 const getGroq = () => new Groq();
 
 /**
- * Parses a JSON string from an LLM response, with a fallback sanitizer.
- * LLMs sometimes embed literal control characters (e.g. raw \n) inside JSON
- * string values, which is invalid JSON and causes JSON.parse to throw.
- * This sanitizer escapes those characters only when they appear inside string
- * literals, preserving valid JSON whitespace outside strings.
+ * Safe JSON parse with control-char escaping fallback.
+ * Keeps the original implementation.
  */
 function safeJsonParse(raw) {
   try {
     return JSON.parse(raw);
   } catch {
-    // Walk the string and escape control chars only inside quoted values
     let inString = false;
     let escaped = false;
     let out = "";
@@ -29,7 +25,6 @@ function safeJsonParse(raw) {
         inString = !inString;
         out += c;
       } else if (inString && c.charCodeAt(0) < 0x20) {
-        // Escape illegal control chars inside a JSON string value
         switch (c) {
           case "\n":
             out += "\\n";
@@ -52,8 +47,8 @@ function safeJsonParse(raw) {
 }
 
 /**
- * Generates the opening greeting + first question for a new interview.
- * AI analyses the job post and applicant data to craft a personalised start.
+ * Generates opening greeting + first question.
+ * Now supports both job_specific and general interviews.
  */
 export const generateInterviewGreeting = async ({
   jobTitle,
@@ -62,36 +57,43 @@ export const generateInterviewGreeting = async ({
   skills,
   candidateName,
   companyName,
-  settings, // interview section of AiSettings (may be null → use defaults)
+  settings,
+  interviewType = "job_specific",
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
   const difficulty = settings?.difficulty || "mixed";
   const behaviour = settings?.behaviour || "professional and encouraging";
   const customPrompt = settings?.customPrompt || "";
 
+  const isGeneral = interviewType === "general" || !jobTitle;
+
+  const contextBlock = isGeneral
+    ? `INTERVIEW TYPE: GENERAL SKILLS & BEHAVIORAL ASSESSMENT
+This is a general interview to evaluate the candidate's problem-solving approach, communication, teamwork, and overall professional thinking.
+It is NOT tied to one specific job. Use the candidate's background and the skills they mentioned: ${Array.isArray(skills) ? skills.join(", ") : "general professional skills"}.`
+    : `JOB DETAILS:
+- Title: ${jobTitle}
+- Description: ${jobDescription}
+- Experience Level: ${experienceLevel}
+- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}`;
+
   const prompt = `You are an AI interviewer for ${companyName || "our company"}.
 Your behaviour should be: ${behaviour}.
 ${customPrompt ? `Additional instructions from the hiring team: ${customPrompt}` : ""}
 
-You are about to start an AI interview with the candidate.
-
-JOB DETAILS:
-- Title: ${jobTitle}
-- Description: ${jobDescription}
-- Experience Level: ${experienceLevel}
-- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}
+${contextBlock}
 
 CANDIDATE: ${candidateName}
 
 INSTRUCTIONS:
 1. Greet the candidate warmly by name.
-2. Briefly introduce yourself as the AI interviewer for this position at ${companyName || "the company"}.
+2. Briefly introduce yourself as the AI interviewer.
 3. Mention the interview will have around ${maxQuestions} questions at ${difficulty} difficulty.
-4. Ask your FIRST interview question — it should be relevant to the job and skills.
+4. Ask your FIRST interview question — make it relevant to ${isGeneral ? "general professional skills and behavioral scenarios" : "the job and skills above"}.
 
-Return ONLY valid JSON:
+Return ONLY valid JSON (no markdown, no extra text):
 {
-  "content": "string (your full greeting message including the first question)",
+  "content": "string (full greeting + first question)",
   "questionNumber": 1,
   "totalPlanned": ${maxQuestions},
   "difficulty": "easy" | "medium" | "hard"
@@ -118,10 +120,8 @@ Return ONLY valid JSON:
 };
 
 /**
- * Evaluates the candidate's answer and decides the next action:
- * - "next_question" → move on with a new question
- * - "followup"      → ask a follow-up for clarity
- * - "end"           → all planned questions asked, wrap up
+ * Generates next message after candidate answer.
+ * Hardened with try/catch + defaults so we NEVER break the interview flow.
  */
 export const generateNextInterviewMessage = async ({
   jobTitle,
@@ -130,9 +130,10 @@ export const generateNextInterviewMessage = async ({
   skills,
   candidateName,
   companyName,
-  messages, // full conversation history [{role, content}]
+  messages,
   questionsAsked,
   settings,
+  interviewType = "job_specific",
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
   const difficulty = settings?.difficulty || "mixed";
@@ -141,43 +142,50 @@ export const generateNextInterviewMessage = async ({
   const maxFollowUps = settings?.maxFollowUps ?? 1;
   const customPrompt = settings?.customPrompt || "";
 
-  // Build conversation transcript for context
+  const isGeneral = interviewType === "general" || !jobTitle;
+
   const transcript = messages
     .map(
       (m) => `${m.role === "ai" ? "Interviewer" : "Candidate"}: ${m.content}`,
     )
     .join("\n\n");
 
+  const contextBlock = isGeneral
+    ? `INTERVIEW TYPE: GENERAL SKILLS ASSESSMENT
+This is a general behavioral and problem-solving interview (not job-specific technical).
+Focus on how the candidate thinks, communicates, handles ambiguity, and works with others.
+Candidate background/skills: ${Array.isArray(skills) ? skills.join(", ") : "professional experience"}`
+    : `JOB DETAILS:
+- Title: ${jobTitle}
+- Description: ${jobDescription}
+- Experience Level: ${experienceLevel}
+- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}`;
+
   const prompt = `You are an AI interviewer for ${companyName || "our company"}.
 Your behaviour: ${behaviour}.
 ${customPrompt ? `Additional instructions: ${customPrompt}` : ""}
 
-JOB DETAILS:
-- Title: ${jobTitle}
-- Description: ${jobDescription}
-- Experience Level: ${experienceLevel}
-- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}
+${contextBlock}
 
 Candidate: ${candidateName}
 Questions asked so far: ${questionsAsked} out of ${maxQuestions} planned.
-Follow-ups allowed: ${followUpEnabled ? `yes (max ${maxFollowUps} per question)` : "no"}
+Follow-ups allowed per question: ${followUpEnabled ? maxFollowUps : 0}
 Difficulty: ${difficulty}
 
 CONVERSATION SO FAR:
 ${transcript}
 
 INSTRUCTIONS:
-1. Evaluate the candidate's LAST answer. Consider correctness, depth, clarity.
-2. Decide your action:
-   - If the answer is clear enough OR follow-ups are exhausted → ask the NEXT question (action: "next_question")
-   - If the answer needs more clarity and follow-ups are allowed → ask a follow-up (action: "followup")
-   - If all ${maxQuestions} questions have been asked → wrap up (action: "end")
-3. Provide a brief evaluation of the last answer.
-4. Write your next message to the candidate.
+1. Evaluate the candidate's LAST answer only (relevance, depth, clarity 0-10).
+2. Choose action:
+   - "followup" → answer needs more detail AND we still have follow-up budget for this question
+   - "next_question" → answer is clear enough OR follow-ups exhausted → ask a brand NEW question
+   - "end" → we have asked enough questions (${questionsAsked} >= ${maxQuestions - 1})
+3. Your message to the candidate must contain: short feedback on their answer + the next question (or wrap-up).
+4. YOU MUST RETURN ALL THESE FIELDS — never omit any:
 
-Return ONLY valid JSON:
 {
-  "content": "string (your message to the candidate — feedback on their answer + next question or wrap-up)",
+  "content": "string (what you say to the candidate right now)",
   "action": "next_question" | "followup" | "end",
   "evaluation": {
     "relevance": number (0-10),
@@ -185,35 +193,85 @@ Return ONLY valid JSON:
     "clarity": number (0-10),
     "overall": number (0-10)
   },
-  "questionNumber": number (current question number after this message),
+  "questionNumber": number (question number you are asking in THIS message),
   "difficulty": "easy" | "medium" | "hard"
-}`;
+}
 
-  const response = await getGroq().chat.completions.create({
-    model: "llama-3.1-8b-instant",
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are a JSON-only API. Return ONLY valid JSON. No markdown, no code fences.",
-      },
-      { role: "user", content: prompt },
-    ],
-  });
+Return ONLY the JSON object.`;
 
-  const raw = response.choices[0].message.content
-    .replace(/```json\n?/g, "")
-    .replace(/```\n?/g, "")
-    .trim();
-  return safeJsonParse(raw);
+  try {
+    const response = await getGroq().chat.completions.create({
+      model: "llama-3.1-8b-instant",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a strict JSON-only API. Return ONLY one valid JSON object with ALL required keys. No markdown, no explanations.",
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.6,
+    });
+
+    const raw = response.choices[0].message.content
+      .replace(/```json\n?/g, "")
+      .replace(/```\n?/g, "")
+      .trim();
+
+    let data = safeJsonParse(raw);
+
+    if (!data || typeof data !== "object")
+      throw new Error("Invalid LLM response shape");
+
+    // === DEFENSIVE DEFAULTS — this is what prevents "no content" and "Qundefined" bugs ===
+    data.content = String(
+      data.content ||
+        "Thank you for your answer. Let's continue with the next question.",
+    ).trim();
+    if (!["next_question", "followup", "end"].includes(data.action)) {
+      data.action =
+        questionsAsked >= maxQuestions - 1 ? "end" : "next_question";
+    }
+    data.questionNumber = Number(data.questionNumber) || questionsAsked + 1;
+    data.evaluation = data.evaluation || {};
+    data.evaluation.relevance = Number(data.evaluation.relevance) || 6;
+    data.evaluation.depth = Number(data.evaluation.depth) || 6;
+    data.evaluation.clarity = Number(data.evaluation.clarity) || 7;
+    data.evaluation.overall = Number(data.evaluation.overall) || 6;
+    data.difficulty = ["easy", "medium", "hard"].includes(data.difficulty)
+      ? data.difficulty
+      : "medium";
+
+    return data;
+  } catch (error) {
+    console.error(
+      "[generateNextInterviewMessage] LLM/parse failed — using safe fallback:",
+      error.message,
+    );
+
+    const fallbackAction =
+      questionsAsked >= maxQuestions - 1 ? "end" : "next_question";
+    return {
+      content:
+        "Thanks for that response. I'll note it and we can move forward.",
+      action: fallbackAction,
+      evaluation: { relevance: 5, depth: 5, clarity: 6, overall: 5 },
+      questionNumber: questionsAsked + 1,
+      difficulty: "medium",
+    };
+  }
 };
+
+/**
+ * Final analysis — unchanged, already solid.
+ */
 export const generateConversationAnalysis = async ({
   candidateName,
   jobTitle,
   experienceLevel,
-  messages, // full conversation [{role, content, evaluation?}]
-  settings, // finalAnalyser section of AiSettings (may be null)
+  messages,
+  settings,
 }) => {
   const customPrompt = settings?.customPrompt || "";
 
@@ -232,8 +290,8 @@ export const generateConversationAnalysis = async ({
 ${customPrompt ? `Additional instructions from the hiring team: ${customPrompt}` : ""}
 
 Candidate: ${candidateName}
-Job Title: ${jobTitle}
-Experience Level Required: ${experienceLevel}
+Job Title: ${jobTitle || "General Interview"}
+Experience Level Required: ${experienceLevel || "Not specified"}
 
 FULL INTERVIEW TRANSCRIPT:
 ${transcript}
@@ -241,10 +299,7 @@ ${transcript}
 Analyze the complete interview and provide a structured evaluation.
 
 SCORING (0-100):
-- overallScore: Overall performance
-- communicationScore: Communication quality
-- technicalScore: Technical knowledge
-- matchScore: Job-requirement match
+- overallScore, communicationScore, technicalScore, matchScore
 
 RECOMMENDATION:
 - "strong_yes": score > 85

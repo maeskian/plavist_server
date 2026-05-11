@@ -14,12 +14,19 @@ import {
   getAllCompanyApplications,
   getApplicationStats,
   getApplicationStatsAdmin,
+  applyToJob,
 } from "./Application.controllers.js";
 
 const router = Router();
 
 //Publicly Apply for a Job (resume file upload)
-router.post("/apply", upload.single("resume"), publicApply);
+router.post(
+  "/apply",
+  verifyToken,
+  verifyRole("candidate"),
+  upload.single("resume"),
+  applyToJob,
+);
 
 //Application Stats - Admin (company-scoped)
 router.get("/stats", verifyToken, verifyRole("admin"), getApplicationStats);

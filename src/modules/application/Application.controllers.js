@@ -87,6 +87,98 @@ const publicApply = async (req, res) => {
   }
 };
 
+//Controller for applying to the job for the candidate
+const applyToJob = async (req, res) => {
+  try {
+    const { coverLetter = " ", jobId } = req.body;
+    const userId = req.user.id;
+
+    const existingCandidate = await Candidate.findOne({ userId }).select(
+      "generalInterview talentPoolEligible skillInterviews contactEmail contactPhone",
+    );
+
+    if (!existingCandidate) {
+      return sendErrorRes(res, 403, null, "No Candiate found");
+    }
+
+    if (!existingCandidate.plavistScore < 70) {
+      return sendErrorRes(res, 403, null, "Complete your profile first");
+    }
+
+    //For Moving on to apply he must pass the general interview and Skill Based Interview
+    const hasGeneral = candidate.generalInterview?.status === "passed";
+    const hasSkill = candidate.skillInterviews?.some(
+      (s) => s.status === "passed",
+    );
+
+    if (!hasGeneral || !hasSkill) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "You must complete your General Interview and at least one Skill Interview before applying to jobs. Check your dashboard.",
+      );
+    }
+
+    const existingJob = await Jobs.findOne({
+      _id: jobId,
+      status: "published",
+    });
+    if (!existingJob) {
+      return sendErrorRes(res, 404, null, "Job not found or not published");
+    }
+
+    if (
+      existingJob.applicationDeadline &&
+      new Date(existingJob.applicationDeadline) < new Date()
+    ) {
+      return sendErrorRes(res, 400, null, "Application deadline has passed");
+    }
+
+    // Prevent duplicate apply
+    const existing = await Application.findOne({
+      jobId: job._id,
+      applicantEmail: candidate.contactEmail?.toLowerCase(),
+    });
+    if (existing) {
+      return sendErrorRes(
+        res,
+        409,
+        null,
+        "You have already applied for this job",
+      );
+    }
+
+    const newApplication = await Application.create({
+      candidateId: candidate._id,
+      applicantName: req.user.name,
+      applicantEmail: candidate.contactEmail?.toLowerCase(),
+      applicantPhoneNumber: candidate.contactPhone,
+      resume: req.file.path,
+      coverLetter,
+      jobId: job._id,
+      companyId: job.companyId,
+      analysisResume: "pending",
+    });
+
+    await Jobs.findByIdAndUpdate(job._id, { $inc: { totalApplicants: 1 } });
+
+    // Fire resume analysis (non-blocking)
+    await aiResumeAnalysisQueue.add("analyze-resume", {
+      applicationId: newApplication._id,
+      resume: req.file.path,
+      jobId: job._id,
+    });
+
+    return sendSuccessRes(res, 201, "Application submitted successfully", {
+      applicationId: newApplication._id,
+    });
+  } catch (error) {
+    console.error("Error in publicApply controller:", error);
+    sendErrorRes(res, 500, error, "Failed to submit application");
+  }
+};
+
 //Controller for getting all applications - Super Admin
 const getAllApplications = async (req, res) => {
   try {
@@ -642,6 +734,7 @@ const getApplicationStatsAdmin = async (req, res) => {
 
 export {
   publicApply,
+  applyToJob,
   getAllApplications,
   getAllCompanyApplications,
   getJobApplications,

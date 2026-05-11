@@ -6,17 +6,14 @@ const interviewSchema = new Schema(
     applicationId: {
       type: Schema.Types.ObjectId,
       ref: "Application",
-      required: true,
     },
     jobId: {
       type: Schema.Types.ObjectId,
       ref: "Jobs",
-      required: true,
     },
     companyId: {
       type: Schema.Types.ObjectId,
       ref: "Company",
-      required: true,
     },
     candidateId: {
       type: Schema.Types.ObjectId,
@@ -25,7 +22,14 @@ const interviewSchema = new Schema(
     candidateName: { type: String, required: true },
     candidateEmail: { type: String, required: true },
     candidatePhone: { type: String, required: true },
-
+    interviewType: {
+      type: String,
+      enum: ["general", "skill_based", "practise-skill", "job_specific"],
+    },
+    isPaidRetry: {
+      type: Boolean,
+      default: false,
+    },
     token: {
       type: String,
       required: true,

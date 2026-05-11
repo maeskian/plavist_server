@@ -41,18 +41,28 @@ router.get(
 router.get(
   "/detail/:interviewId",
   verifyToken,
-  verifyRole("admin"),
+  verifyRole("admin", "candidate", "super-admin"),
   getInterviewById,
 );
 
 //Get interview details for a candidate-facing token (no JWT needed)
-router.get("/:token", getInterviewDetailsByToken);
+router.get(
+  "/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  getInterviewDetailsByToken,
+);
 
 //Single interview endpoint — start, converse, or resume (no JWT needed)
-router.post("/conversation/:token", handleInterviewConversation);
+router.post(
+  "/conversation/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  handleInterviewConversation,
+);
 
 //End Interview manually (no JWT needed)
-router.post("/end/:token", endInterview);
+router.post("/end/:token", verifyToken, verifyRole("candidate"), endInterview);
 
 // Generate TTS audio for AI response via Groq (no JWT needed, validated by interview token)
 router.post("/tts/:token", generateTTSAudio);

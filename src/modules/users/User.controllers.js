@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import User from "../../models/User.js";
-import Candidate from "../../models/Candiate.js";
+import Candidate from "../../models/Candidate.js";
 import Company from "../../models/Company.js";
 import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
