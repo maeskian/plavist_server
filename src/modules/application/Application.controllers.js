@@ -8,6 +8,7 @@ import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
 import { createQueue } from "../../helpers/createQueue.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
+import Candidate from "../../models/Candidate.js";
 
 const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
 
@@ -92,6 +93,8 @@ const applyToJob = async (req, res) => {
   try {
     const { coverLetter = " ", jobId } = req.body;
     const userId = req.user.id;
+
+    console.log("This is user ID: ", userId);
 
     const existingCandidate = await Candidate.findOne({ userId }).select(
       "generalInterview talentPoolEligible skillInterviews contactEmail contactPhone",

@@ -55,7 +55,6 @@ const candidateSchema = new Schema(
         "mid-level",
         "senior-level",
       ],
-      required: true,
     },
     experienceYears: { type: ExperienceYearsSchema, default: () => ({}) },
 

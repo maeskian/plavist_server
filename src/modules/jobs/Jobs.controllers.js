@@ -49,7 +49,10 @@ const createJob = async (req, res) => {
       salary,
       disclosed,
       equity,
+      status,
     } = req.body;
+
+    console.log("Received job creation request with data:", req.body);
 
     if (!title || !description) {
       return sendValidationRes(res, null, "Title and description are required");
@@ -95,6 +98,7 @@ const createJob = async (req, res) => {
       salary,
       disclosed,
       equity,
+      status,
     });
 
     sendSuccessRes(res, 201, "Job created successfully", { job: newJob });

@@ -13,7 +13,7 @@ import {
   singleJobStat,
   getAllJobsAdmin,
   jobsStatsAdmin,
-} from "./Jobs.controller.js";
+} from "./Jobs.controllers.js";
 
 const router = Router();
 
@@ -46,7 +46,12 @@ router.get("/me", verifyToken, verifyRole("admin"), getMyJobs);
 router.get("/:id", getJobById);
 
 //Create Job manually Route
-router.post("/create", verifyToken, verifyRole("admin"), createJob);
+router.post(
+  "/create",
+  verifyToken,
+  verifyRole("super-admin", "admin"),
+  createJob,
+);
 
 //Create Job with AI Route
 router.post("/create/ai", verifyToken, verifyRole("admin"), createJobWithAI);

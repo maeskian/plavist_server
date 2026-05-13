@@ -11,6 +11,7 @@ import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
 import Config from "../../models/Config.js";
 import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
+import Candidate from "../../models/Candidate.js";
 
 // Returns true when the waitlist gate is active (defaults to true if key missing)
 const isWaitlistActive = async () => {
@@ -60,6 +61,15 @@ const register = async (req, res) => {
     const hasedPassword = await bcrypt.hash(password, 10);
 
     const newUser = new User({ name, email, password: hasedPassword, role });
+
+    if (role === "candidate") {
+      const newCandidate = new Candidate({
+        userId: newUser._id,
+        contactEmail: email,
+      });
+      await newCandidate.save();
+    }
+
     await newUser.save();
 
     const otp = generateOTP();
@@ -110,21 +120,16 @@ const login = async (req, res) => {
       );
     }
 
-    if (!user.isEmailVerified) {
-      return sendErrorRes(
-        res,
-        400,
-        null,
-        "Please verify your email before logging in",
-      );
-    }
-
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return sendErrorRes(res, 400, null, "Invalid email or password");
     }
 
-    const token = generateToken({ id: user._id, role: user.role });
+    const token = generateToken({
+      id: user._id,
+      role: user.role,
+      isEmailVerified: user.isEmailVerified,
+    });
     sendSuccessRes(res, 200, "User logged in successfully", { user, token });
   } catch (error) {
     console.error("Error in login controller:", error);
