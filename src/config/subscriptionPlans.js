@@ -78,6 +78,14 @@ export const CANDIDATE_PAYMENTS = {
     description:
       "Instant retry for your skill interview without waiting 7 days",
   },
+  generalInterviewRetry: {
+    id: "general_interview_retry",
+    label: "General interview retry",
+    priceInr: 99,
+    pricePaise: 9900,
+    description:
+      "Instant retry for your general interview without waiting 3 days",
+  },
 };
 
 export const getRecruiterPlan = (planId) =>

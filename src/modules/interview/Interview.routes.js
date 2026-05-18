@@ -12,6 +12,7 @@ import {
   getInterviewStats,
   getInterviewById,
   startSkillInterview,
+  startGeneralInterview,
 } from "./Interview.controllers.js";
 
 const router = Router();
@@ -35,6 +36,13 @@ router.post(
   verifyRole("candidate"),
   requireGeneralPassed,
   startSkillInterview,
+);
+
+router.post(
+  "/general/start",
+  verifyToken,
+  verifyRole("candidate"),
+  startGeneralInterview,
 );
 
 router.get(

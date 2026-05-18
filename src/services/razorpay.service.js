@@ -94,3 +94,16 @@ export const createSkillRetryOrder = async ({ candidateId, userId }) => {
     },
   });
 };
+
+export const createGeneralRetryOrder = async ({ candidateId, userId }) => {
+  const { pricePaise } = CANDIDATE_PAYMENTS.generalInterviewRetry;
+  return createRazorpayOrder({
+    amountPaise: pricePaise,
+    receipt: `general_retry_${Date.now()}`,
+    notes: {
+      type: "general_interview_retry",
+      candidateId: candidateId.toString(),
+      userId: userId.toString(),
+    },
+  });
+};

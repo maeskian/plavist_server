@@ -110,8 +110,9 @@ const candidateSchema = new Schema(
     ],
     talentPoolEligible: { type: Boolean, default: false },
 
-    // Paid ₹119 skill retry bypasses 7-day cooldown (one credit = one retry)
+    // Paid retry credits bypass cooldown (one credit = one retry)
     skillRetryCredits: { type: Number, default: 0 },
+    generalRetryCredits: { type: Number, default: 0 },
   },
   { timestamps: true, versionKey: false },
 );

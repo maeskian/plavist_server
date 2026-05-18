@@ -331,9 +331,14 @@ const getMyProfile = async (req, res) => {
     return sendSuccessRes(res, 200, "Profile fetched successfully", {
       ...profile,
       skillRetryCredits: candidate.skillRetryCredits || 0,
+      generalRetryCredits: candidate.generalRetryCredits || 0,
       skillRetryPricing: CANDIDATE_PAYMENTS.skillInterviewRetry,
+      generalRetryPricing: CANDIDATE_PAYMENTS.generalInterviewRetry,
       canPaySkillRetry:
         lastSkill?.status === "failed" &&
+        candidate.profileStatus !== "TALENT_POOL_READY",
+      canPayGeneralRetry:
+        profile.generalInterview?.status === "failed" &&
         candidate.profileStatus !== "TALENT_POOL_READY",
     });
   } catch (error) {

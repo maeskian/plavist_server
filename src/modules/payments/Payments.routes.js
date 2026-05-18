@@ -5,6 +5,9 @@ import {
   getSkillRetryPricing,
   createSkillRetryOrderHandler,
   verifySkillRetryPayment,
+  getGeneralRetryPricing,
+  createGeneralRetryOrderHandler,
+  verifyGeneralRetryPayment,
 } from "./Payments.controllers.js";
 
 const router = Router();
@@ -26,6 +29,22 @@ router.post(
   verifyToken,
   verifyRole("candidate"),
   verifySkillRetryPayment,
+);
+
+router.get("/general-retry/pricing", getGeneralRetryPricing);
+
+router.post(
+  "/general-retry/order",
+  verifyToken,
+  verifyRole("candidate"),
+  createGeneralRetryOrderHandler,
+);
+
+router.post(
+  "/general-retry/verify",
+  verifyToken,
+  verifyRole("candidate"),
+  verifyGeneralRetryPayment,
 );
 
 export default router;

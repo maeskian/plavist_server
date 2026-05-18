@@ -25,6 +25,7 @@ import {
 import Candidate from "../../models/Candidate.js";
 import User from "../../models/User.js";
 import { createSkillInterviewForCandidate } from "../../services/createSkillInterview.service.js";
+import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 dotenv.config();
 
@@ -338,8 +339,14 @@ const getInterviewDetailsByToken = async (req, res) => {
         id: existingInterview._id,
         token: existingInterview.token,
         candidateName: existingInterview.candidateName,
-        jobTitle: existingInterview.jobId?.title || null,
-        companyName: existingInterview.companyId?.name || null,
+        jobTitle:
+          existingInterview.interviewType === "general"
+            ? "General Skills Interview"
+            : existingInterview.interviewType === "skill_based"
+              ? "Skill Assessment Interview"
+              : existingInterview.jobId?.title || "Interview",
+        interviewType: existingInterview.interviewType || "job_specific",
+        companyName: existingInterview.companyId?.name || "Plavist",
         status: existingInterview.status,
         state: existingInterview.status,
         hasStarted: Boolean(existingInterview.startedAt),
@@ -692,6 +699,9 @@ const handleInterviewConversation = async (req, res) => {
         companyId:
           existingInterview.companyId?._id || existingInterview.companyId,
       });
+      const interviewSettings = getEffectiveInterviewSettings(
+        aiSettings?.interview,
+      );
 
       // For general interviews we pull candidate skills instead of job skills
       let skillsForPrompt = [];
@@ -711,7 +721,7 @@ const handleInterviewConversation = async (req, res) => {
         skills: skillsForPrompt,
         candidateName: existingInterview.candidateName,
         companyName: existingInterview.companyId?.name || "Plavist",
-        settings: aiSettings?.interview || null,
+        settings: interviewSettings,
         interviewType,
       });
 
@@ -813,6 +823,9 @@ const handleInterviewConversation = async (req, res) => {
       companyId:
         existingInterview.companyId?._id || existingInterview.companyId,
     });
+    const interviewSettings = getEffectiveInterviewSettings(
+      aiSettings?.interview,
+    );
 
     // Prepare skills context (same logic as start)
     let skillsForPrompt = [];
@@ -835,7 +848,7 @@ const handleInterviewConversation = async (req, res) => {
       companyName: existingInterview.companyId?.name || "Plavist",
       messages: conversationAfterAnswer.messages,
       questionsAsked: existingInterview.questionsAsked,
-      settings: aiSettings?.interview || null,
+      settings: interviewSettings,
       interviewType,
     });
 
@@ -848,6 +861,14 @@ const handleInterviewConversation = async (req, res) => {
       existingInterview.questionsAsked = nextQuestionNumber;
       await existingInterview.save();
     }
+
+    // UI counter: follow-ups stay on the same question number
+    const displayQuestionNumber =
+      aiResponse.action === "followup"
+        ? existingInterview.questionsAsked
+        : aiResponse.action === "next_question"
+          ? nextQuestionNumber
+          : existingInterview.questionsAsked;
 
     // Save the AI's reply (ALWAYS has content because of hardening in service)
     const updatedConversation = await InterviewConversation.findOneAndUpdate(
@@ -931,7 +952,7 @@ const handleInterviewConversation = async (req, res) => {
       aiMessage: aiResponse.content,
       action: aiResponse.action,
       evaluation: aiResponse.evaluation,
-      questionNumber: nextQuestionNumber,
+      questionNumber: displayQuestionNumber,
       questionsAsked: existingInterview.questionsAsked,
       messages: updatedConversation.messages,
     });
@@ -1335,9 +1356,29 @@ const startSkillInterview = async (req, res) => {
   }
 };
 
+const startGeneralInterview = async (req, res) => {
+  try {
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (!candidate) {
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+    }
+
+    const result = await restartGeneralInterviewForCandidate(candidate._id);
+    return sendSuccessRes(res, 201, "General interview ready", result);
+  } catch (error) {
+    return sendErrorRes(
+      res,
+      400,
+      error,
+      error.message || "Cannot start general interview",
+    );
+  }
+};
+
 export {
   scheduleInterview,
   startSkillInterview,
+  startGeneralInterview,
   getAllInterviews,
   getCompanyInterviews,
   getInterviewDetailsByToken,
