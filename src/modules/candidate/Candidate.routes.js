@@ -1,6 +1,7 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
+import upload from "../../middlewares/upload.middleware.js";
 import {
   createCandidate,
   updateCandidateProfile,
@@ -25,7 +26,7 @@ router.patch("/profile", verifyToken, updateCandidateProfile);
 router.patch("/social", verifyToken, updateSocialLinks);
 router.patch("/work-experience", verifyToken, updateWorkExperience);
 router.patch("/education", verifyToken, updateEducation);
-router.post("/resume", verifyToken, updateResume); // multer middleware here in real
+router.post("/resume", verifyToken, upload.single("resume"), updateResume);
 router.post("/job-preference", verifyToken, upsertJobPreference);
 router.delete("/me", verifyToken, deleteMyProfile);
 

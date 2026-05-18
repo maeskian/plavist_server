@@ -24,6 +24,8 @@ import {
 } from "../../services/AiInterviewConversation.js";
 import Candidate from "../../models/Candidate.js";
 import User from "../../models/User.js";
+import { createSkillInterviewForCandidate } from "../../services/createSkillInterview.service.js";
+import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 dotenv.config();
 
 const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
@@ -34,10 +36,12 @@ const getEffectiveInterviewSettings = (settings) => ({
 });
 
 //Controller for scheduling an interview
-const scheduleInterview = async (applicationId) => {
+const scheduleInterview = async (applicationId, options = {}) => {
   try {
-    const application =
-      await Application.findById(applicationId).populate("jobId");
+    const { scheduledAt, interviewNotes } = options;
+    const application = await Application.findById(applicationId)
+      .populate("jobId")
+      .populate("companyId", "name");
 
     if (!application) {
       console.error(`[AutoSchedule] Application ${applicationId} not found`);
@@ -45,6 +49,7 @@ const scheduleInterview = async (applicationId) => {
     }
 
     const job = application.jobId;
+    const companyName = application.companyId?.name || "Company";
 
     const existingInterview = await Interview.findOne({
       applicationId,
@@ -76,7 +81,10 @@ const scheduleInterview = async (applicationId) => {
       candidateId: application.candidateId,
       candidateName: application.applicantName,
       candidateEmail: application.applicantEmail,
-      candidatePhone: application.applicantPhoneNumber,
+      candidatePhone: application.applicantPhoneNumber || "",
+      interviewType: "job_specific",
+      scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+      interviewNotes: interviewNotes || "",
       timeLimitMinutes,
       status: "pending",
     });
@@ -88,7 +96,10 @@ const scheduleInterview = async (applicationId) => {
         to: application.applicantEmail,
         candidateName: application.applicantName,
         jobTitle: job.title,
+        companyName,
         interviewUrl,
+        scheduledAt,
+        jobDescription: job.description,
       });
       console.log(
         `[AutoSchedule] ✅ Interview email sent to ${application.applicantEmail}`,
@@ -260,6 +271,24 @@ const getInterviewDetailsByToken = async (req, res) => {
         null,
         "Interview not found or expired interview link",
       );
+    }
+
+    if (existingInterview.interviewType === "skill_based" && existingInterview.candidateId) {
+      const cand = await Candidate.findById(existingInterview.candidateId);
+      if (cand?.generalInterview?.status !== "passed") {
+        return sendErrorRes(
+          res,
+          403,
+          null,
+          "Pass the general interview before accessing the skill interview.",
+        );
+      }
+      if (
+        cand.generalInterview?.status === "failed" &&
+        isRetryCooldownActive(cand.generalInterview?.retryAvailableAt)
+      ) {
+        return sendErrorRes(res, 403, null, "General interview retry on cooldown.");
+      }
     }
 
     const [conversation, aiSettings] = await Promise.all([
@@ -1287,8 +1316,28 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
   }
 };
 
+const startSkillInterview = async (req, res) => {
+  try {
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (!candidate) {
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+    }
+
+    const result = await createSkillInterviewForCandidate(candidate._id);
+    return sendSuccessRes(res, 201, "Skill interview ready", result);
+  } catch (error) {
+    return sendErrorRes(
+      res,
+      400,
+      error,
+      error.message || "Cannot start skill interview",
+    );
+  }
+};
+
 export {
   scheduleInterview,
+  startSkillInterview,
   getAllInterviews,
   getCompanyInterviews,
   getInterviewDetailsByToken,

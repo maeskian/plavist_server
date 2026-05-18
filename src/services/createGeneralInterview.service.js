@@ -22,7 +22,7 @@ export const createGeneralInterviewForCandidate = async (candidateId) => {
       return {
         alreadyExists: true,
         token: existing.token,
-        interviewUrl: `${process.env.FRONTEND_URL}/interview/${existing.token}`,
+        interviewUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${existing.token}`,
       };
     }
 

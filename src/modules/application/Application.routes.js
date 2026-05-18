@@ -2,9 +2,13 @@ import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import upload from "../../middlewares/upload.middleware.js";
+import { requireTalentPoolReady } from "../../middlewares/candidateGates.middleware.js";
+import {
+  trackApplicationView,
+  requireAiJobInterviews,
+} from "../../middlewares/subscription.middleware.js";
 
 import {
-  publicApply,
   getAllApplications,
   getJobApplications,
   getSingleApplication,
@@ -13,60 +17,65 @@ import {
   shortlistApplication,
   getAllCompanyApplications,
   getApplicationStats,
-  getApplicationStatsAdmin,
   applyToJob,
+  getApplicationReport,
+  getMyApplications,
 } from "./Application.controllers.js";
 
 const router = Router();
 
-//Publicly Apply for a Job (resume file upload)
 router.post(
   "/apply",
   verifyToken,
   verifyRole("candidate"),
+  requireTalentPoolReady,
   upload.single("resume"),
   applyToJob,
 );
 
-//Application Stats - Admin (company-scoped)
-router.get("/stats", verifyToken, verifyRole("admin"), getApplicationStats);
-
-//Application Stats - Super Admin (platform-wide)
 router.get(
-  "/stats/admin",
+  "/me",
   verifyToken,
-  verifyRole("super-admin"),
-  getApplicationStatsAdmin,
+  verifyRole("candidate"),
+  requireTalentPoolReady,
+  getMyApplications,
 );
 
-//Get all Applications - Super Admin
+router.get(
+  "/:applicationId/report",
+  verifyToken,
+  verifyRole("candidate", "admin", "super-admin"),
+  getApplicationReport,
+);
+
+router.get("/stats", verifyToken, verifyRole("admin"), getApplicationStats);
+
 router.get("/", verifyToken, verifyRole("super-admin"), getAllApplications);
 
-//Get All Applications for my Company - Admin
 router.get(
   "/company",
   verifyToken,
   verifyRole("admin"),
+  trackApplicationView,
   getAllCompanyApplications,
 );
 
-//Get all Applications for a Job - Super Admin, Admin
 router.get(
   "/job/:jobId",
   verifyToken,
   verifyRole("super-admin", "admin"),
+  trackApplicationView,
   getJobApplications,
 );
 
-//Get Single Application - Super Admin, Admin
 router.get(
   "/:applicationId",
   verifyToken,
   verifyRole("super-admin", "admin"),
+  trackApplicationView,
   getSingleApplication,
 );
 
-//Update Application Status - Super Admin, Admin
 router.put(
   "/:applicationId/status",
   verifyToken,
@@ -74,7 +83,6 @@ router.put(
   updateApplicationStatus,
 );
 
-//Delete an Application - Super Admin, Admin
 router.delete(
   "/:applicationId",
   verifyToken,
@@ -82,11 +90,11 @@ router.delete(
   deleteApplication,
 );
 
-//Shortlist an Application - Super Admin, Admin
 router.put(
   "/:applicationId/shortlist",
   verifyToken,
   verifyRole("super-admin", "admin"),
+  requireAiJobInterviews,
   shortlistApplication,
 );
 

@@ -6,127 +6,44 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
+import Interview from "../../models/Interview.js";
+import InterviewConversation from "../../models/InterviewConversation.js";
 import { createQueue } from "../../helpers/createQueue.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
 import Candidate from "../../models/Candidate.js";
+import { sendApplicationReceivedEmail } from "../../services/mail.service.js";
+import { incrementApplicationUsage } from "../../services/subscription.service.js";
 
 const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
 
-//Controller for applying to a job
-const publicApply = async (req, res) => {
+const applyToJob = async (req, res) => {
   try {
-    const { name, email, phone, coverLetter, jobId } = req.body;
-    if (!name || !email || !phone || !jobId) {
-      return sendValidationRes(
-        res,
-        null,
-        "Name, email, phone, and jobId are required",
-      );
-    }
+    const { coverLetter = "", jobId } = req.body;
+    const userId = req.user.id;
 
     if (!req.file) {
       return sendValidationRes(res, null, "Resume file is required");
     }
 
-    const existingJob = await Jobs.findOne({
-      _id: jobId,
-      status: "published",
-    });
-    if (!existingJob) {
-      return sendErrorRes(res, 404, null, "Job not found or not published");
+    const candidate = await Candidate.findOne({ userId });
+    if (!candidate) {
+      return sendErrorRes(res, 403, null, "Candidate profile not found");
     }
 
-    if (
-      existingJob.applicationDeadline &&
-      new Date(existingJob.applicationDeadline) < new Date()
-    ) {
-      return sendErrorRes(res, 400, null, "Application deadline has passed");
-    }
-
-    const existing = await Application.findOne({
-      jobId: existingJob._id,
-      applicantEmail: email.toLowerCase(),
-    });
-    if (existing) {
-      return sendErrorRes(
-        res,
-        409,
-        null,
-        "You have already applied for this job",
-      );
-    }
-
-    const newApplication = new Application({
-      applicantName: name,
-      applicantEmail: email.toLowerCase(),
-      applicantPhoneNumber: phone,
-      resume: req.file.path,
-      coverLetter: coverLetter || "",
-      jobId: existingJob._id,
-      companyId: existingJob.companyId,
-      analysisResume: "pending",
-    });
-
-    await newApplication.save();
-
-    await Jobs.findByIdAndUpdate(existingJob._id, {
-      $inc: { totalApplicants: 1, views: 1 },
-    });
-
-    sendSuccessRes(res, 201, "Application submitted successfully", {
-      application: newApplication,
-    });
-
-    await aiResumeAnalysisQueue.add("analyze-resume", {
-      applicationId: newApplication._id,
-      resume: req.file.path,
-      jobId: existingJob._id,
-    });
-  } catch (error) {
-    console.error("Error in publicApply controller:", error);
-    sendErrorRes(res, 500, error, "Failed to submit application");
-  }
-};
-
-//Controller for applying to the job for the candidate
-const applyToJob = async (req, res) => {
-  try {
-    const { coverLetter = " ", jobId } = req.body;
-    const userId = req.user.id;
-
-    console.log("This is user ID: ", userId);
-
-    const existingCandidate = await Candidate.findOne({ userId }).select(
-      "generalInterview talentPoolEligible skillInterviews contactEmail contactPhone",
-    );
-
-    if (!existingCandidate) {
-      return sendErrorRes(res, 403, null, "No Candiate found");
-    }
-
-    if (!existingCandidate.plavistScore < 70) {
-      return sendErrorRes(res, 403, null, "Complete your profile first");
-    }
-
-    //For Moving on to apply he must pass the general interview and Skill Based Interview
-    const hasGeneral = candidate.generalInterview?.status === "passed";
-    const hasSkill = candidate.skillInterviews?.some(
-      (s) => s.status === "passed",
-    );
-
-    if (!hasGeneral || !hasSkill) {
+    // Gate-keeping: talent pool is the only state allowed to apply
+    if (candidate.profileStatus !== "TALENT_POOL_READY") {
       return sendErrorRes(
         res,
         403,
         null,
-        "You must complete your General Interview and at least one Skill Interview before applying to jobs. Check your dashboard.",
+        "Complete onboarding (profile + general + skill interviews) before applying.",
       );
     }
 
     const existingJob = await Jobs.findOne({
       _id: jobId,
       status: "published",
-    });
+    }).populate("companyId", "name");
     if (!existingJob) {
       return sendErrorRes(res, 404, null, "Job not found or not published");
     }
@@ -138,9 +55,8 @@ const applyToJob = async (req, res) => {
       return sendErrorRes(res, 400, null, "Application deadline has passed");
     }
 
-    // Prevent duplicate apply
     const existing = await Application.findOne({
-      jobId: job._id,
+      jobId: existingJob._id,
       applicantEmail: candidate.contactEmail?.toLowerCase(),
     });
     if (existing) {
@@ -159,30 +75,100 @@ const applyToJob = async (req, res) => {
       applicantPhoneNumber: candidate.contactPhone,
       resume: req.file.path,
       coverLetter,
-      jobId: job._id,
-      companyId: job.companyId,
+      jobId: existingJob._id,
+      companyId: existingJob.companyId,
+      status: "pending",
       analysisResume: "pending",
     });
 
-    await Jobs.findByIdAndUpdate(job._id, { $inc: { totalApplicants: 1 } });
+    await Jobs.findByIdAndUpdate(existingJob._id, {
+      $inc: { totalApplicants: 1 },
+    });
 
-    // Fire resume analysis (non-blocking)
     await aiResumeAnalysisQueue.add("analyze-resume", {
       applicationId: newApplication._id,
       resume: req.file.path,
-      jobId: job._id,
+      jobId: existingJob._id,
     });
 
-    return sendSuccessRes(res, 201, "Application submitted successfully", {
+    try {
+      await sendApplicationReceivedEmail({
+        to: candidate.contactEmail,
+        candidateName: req.user.name,
+        jobTitle: existingJob.title,
+        companyName: existingJob.companyId?.name || "the company",
+      });
+    } catch (e) {
+      console.error("[Apply] confirmation email failed:", e.message);
+    }
+
+    return sendSuccessRes(res, 201, "Application received", {
       applicationId: newApplication._id,
     });
   } catch (error) {
-    console.error("Error in publicApply controller:", error);
-    sendErrorRes(res, 500, error, "Failed to submit application");
+    console.error("Error in applyToJob:", error);
+    return sendErrorRes(res, 500, error, "Failed to submit application");
   }
 };
 
-//Controller for getting all applications - Super Admin
+const getApplicationReport = async (req, res) => {
+  try {
+    const { applicationId } = req.params;
+    const application = await Application.findById(applicationId)
+      .populate("jobId", "title description")
+      .populate("companyId", "name");
+
+    if (!application) {
+      return sendErrorRes(res, 404, null, "Application not found");
+    }
+
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (
+      req.user.role === "candidate" &&
+      application.candidateId?.toString() !== candidate?._id?.toString()
+    ) {
+      return sendErrorRes(res, 403, null, "Not authorized to view this report");
+    }
+
+    const interview = await Interview.findOne({
+      applicationId: application._id,
+      interviewType: "job_specific",
+    }).sort({ createdAt: -1 });
+
+    let conversation = null;
+    if (interview) {
+      conversation = await InterviewConversation.findOne({
+        interviewId: interview._id,
+      });
+    }
+
+    return sendSuccessRes(res, 200, "Analysis report", {
+      application: {
+        id: application._id,
+        status: application.status,
+        jobTitle: application.jobId?.title,
+        companyName: application.companyId?.name,
+        resumeAnalysis: application.aiResumeToJobAnalysis,
+        finalAnalysis: application.aiFinalInterviewAnalysis,
+      },
+      interview: interview
+        ? {
+            overallScore: interview.aiAnalysis?.overallScore,
+            technicalScore: interview.aiAnalysis?.technicalScore,
+            communicationScore: interview.aiAnalysis?.communicationScore,
+            summary: interview.aiAnalysis?.summary,
+            strengths: interview.aiAnalysis?.strengths,
+            weaknesses: interview.aiAnalysis?.weaknesses,
+          }
+        : null,
+      transcript: conversation?.messages || [],
+    });
+  } catch (error) {
+    console.error("getApplicationReport:", error);
+    return sendErrorRes(res, 500, error, "Failed to fetch report");
+  }
+};
+
 const getAllApplications = async (req, res) => {
   try {
     const {
@@ -204,50 +190,32 @@ const getAllApplications = async (req, res) => {
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
-
     const filter = {};
+
     if (search) {
       filter.$or = [
         { applicantName: { $regex: search, $options: "i" } },
         { applicantEmail: { $regex: search, $options: "i" } },
-        { "jobId.title": { $regex: search, $options: "i" } },
-        { "companyId.name": { $regex: search, $options: "i" } },
       ];
     }
-    if (jobId) {
-      filter.jobId = jobId;
-    }
-    if (experienceLevel) {
-      filter.experienceLevel = experienceLevel;
-    }
-    if (extractedSkills) {
+    if (jobId) filter.jobId = jobId;
+    if (experienceLevel) filter.experienceLevel = experienceLevel;
+    if (extractedSkills)
       filter.extractedSkills = { $all: extractedSkills.split(",") };
-    }
-    if (extractedExperience) {
-      filter.extractedExperience = extractedExperience;
-    }
-    if (workType) {
-      filter.workType = workType;
-    }
-    if (analysisResume) {
-      filter.analysisResume = analysisResume;
-    }
-    if (status) {
-      filter.status = status;
-    }
-    if (aiScore) {
+    if (extractedExperience) filter.extractedExperience = extractedExperience;
+    if (workType) filter.workType = workType;
+    if (analysisResume) filter.analysisResume = analysisResume;
+    if (status) filter.status = status;
+    if (aiScore)
       filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    }
-    if (jobRelevanceScore) {
+    if (jobRelevanceScore)
       filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
         $gte: Number(jobRelevanceScore),
       };
-    }
-    if (jobMatchScore) {
+    if (jobMatchScore)
       filter["aiResumeToJobAnalysis.jobMatchScore"] = {
         $gte: Number(jobMatchScore),
       };
-    }
 
     const applications = await Application.find(filter)
       .populate("jobId", "title")
@@ -257,10 +225,7 @@ const getAllApplications = async (req, res) => {
       .limit(limitNum);
 
     const total = await Application.countDocuments(filter);
-
     const totalPages = Math.ceil(total / limitNum);
-    const hasNextPage = pageNum < totalPages;
-    const hasPrevPage = pageNum > 1;
 
     sendPaginatedResponse(
       res,
@@ -270,21 +235,25 @@ const getAllApplications = async (req, res) => {
         page: pageNum,
         limit: limitNum,
         totalPages,
-        hasNextPage,
-        hasPrevPage,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1,
       },
       "Applications fetched successfully",
     );
   } catch (error) {
-    console.error("Error in getAllApplications controller:", error);
+    console.error("getAllApplications:", error);
     sendErrorRes(res, 500, error, "Failed to fetch applications");
   }
 };
 
-//Controller for getting all company applications
 const getAllCompanyApplications = async (req, res) => {
   try {
     const userId = req.user.id;
+    const companyJob = await Jobs.findOne({ createdBy: userId });
+    if (!companyJob) {
+      return sendSuccessRes(res, 200, "No applications yet", { data: [] });
+    }
+
     const {
       page = 1,
       limit = 10,
@@ -292,104 +261,74 @@ const getAllCompanyApplications = async (req, res) => {
       jobId,
       experienceLevel,
       extractedSkills,
-      extractedExperience,
-      workType,
-      analysisResume,
       aiScore,
-      jobRelevanceScore,
       jobMatchScore,
       status,
     } = req.query;
 
-    const existingCompany = await Jobs.findOne({ createdBy: userId });
-
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
+    const filter = { companyId: companyJob.companyId };
 
-    const filter = {};
     if (search) {
       filter.$or = [
         { applicantName: { $regex: search, $options: "i" } },
         { applicantEmail: { $regex: search, $options: "i" } },
-        { "jobId.title": { $regex: search, $options: "i" } },
-        { "companyId.name": { $regex: search, $options: "i" } },
       ];
     }
-    if (experienceLevel) {
-      filter.experienceLevel = experienceLevel;
-    }
-    if (extractedSkills) {
+    if (jobId) filter.jobId = jobId;
+    if (experienceLevel) filter.experienceLevel = experienceLevel;
+    if (extractedSkills)
       filter.extractedSkills = { $all: extractedSkills.split(",") };
-    }
-    if (jobId) {
-      filter.jobId = jobId;
-    }
-    if (extractedExperience) {
-      filter.extractedExperience = extractedExperience;
-    }
-    if (workType) {
-      filter.workType = workType;
-    }
-    if (analysisResume) {
-      filter.analysisResume = analysisResume;
-    }
-    if (aiScore) {
+    if (status) filter.status = status;
+    if (aiScore)
       filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    }
-    if (jobRelevanceScore) {
-      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
-        $gte: Number(jobRelevanceScore),
-      };
-    }
-    if (status) {
-      filter.status = status;
-    }
-    if (jobMatchScore) {
+    if (jobMatchScore)
       filter["aiResumeToJobAnalysis.jobMatchScore"] = {
         $gte: Number(jobMatchScore),
       };
-    }
 
-    const applications = await Application.find({
-      companyId: existingCompany.companyId,
-      ...filter,
-    })
+    const applications = await Application.find(filter)
       .populate("jobId", "title")
-      .populate("companyId", "name")
+      .populate("candidateId", "plavistScore profileStatus skills")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limitNum);
 
-    const total = await Application.countDocuments({
-      companyId: existingCompany.companyId,
-      ...filter,
+    const enriched = applications.map((app) => {
+      const match = app.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
+      const aiScoreVal = app.aiResumeToJobAnalysis?.aiScore ?? 0;
+      const profileScore = app.candidateId?.plavistScore ?? 0;
+      return {
+        ...app.toObject(),
+        aiBreakdown: `Matches ${Math.round(match / 10)}/10 — resume ${aiScoreVal}/100, profile strength ${profileScore}/100`,
+      };
     });
 
-    const totalPages = Math.ceil(total / limitNum);
-    const hasNextPage = pageNum < totalPages;
-    const hasPrevPage = pageNum > 1;
-
+    const total = await Application.countDocuments(filter);
+    if (req.company?._id && enriched.length > 0) {
+      await incrementApplicationUsage(req.company._id);
+    }
     sendPaginatedResponse(
       res,
-      applications,
+      enriched,
       {
         total,
         page: pageNum,
         limit: limitNum,
-        totalPages,
-        hasNextPage,
-        hasPrevPage,
+        totalPages: Math.ceil(total / limitNum),
+        hasNextPage: pageNum < Math.ceil(total / limitNum),
+        hasPrevPage: pageNum > 1,
       },
-      "Applications fetched successfully",
+      "Company applications fetched",
     );
   } catch (error) {
-    console.error("Error in getAllCompanyApplications controller:", error);
+    console.error("getAllCompanyApplications:", error);
     sendErrorRes(res, 500, error, "Failed to fetch applications");
   }
 };
 
-//Controller for getting my applications
 const getJobApplications = async (req, res) => {
   try {
     const { jobId } = req.params;
@@ -399,246 +338,217 @@ const getJobApplications = async (req, res) => {
       search,
       experienceLevel,
       extractedSkills,
-      extractedExperience,
-      workType,
-      analysisResume,
       aiScore,
-      jobRelevanceScore,
       jobMatchScore,
+      status,
     } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
-
     const filter = { jobId };
 
     if (search) {
       filter.$or = [
         { applicantName: { $regex: search, $options: "i" } },
         { applicantEmail: { $regex: search, $options: "i" } },
-        { "jobId.title": { $regex: search, $options: "i" } },
-        { "companyId.name": { $regex: search, $options: "i" } },
       ];
     }
-    if (experienceLevel) {
-      filter.experienceLevel = experienceLevel;
-    }
-    if (extractedSkills) {
+    if (experienceLevel) filter.experienceLevel = experienceLevel;
+    if (extractedSkills)
       filter.extractedSkills = { $all: extractedSkills.split(",") };
-    }
-    if (extractedExperience) {
-      filter.extractedExperience = extractedExperience;
-    }
-    if (workType) {
-      filter.workType = workType;
-    }
-    if (analysisResume) {
-      filter.analysisResume = analysisResume;
-    }
-    if (aiScore) {
+    if (status) filter.status = status;
+    if (aiScore)
       filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    }
-    if (jobRelevanceScore) {
-      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
-        $gte: Number(jobRelevanceScore),
-      };
-    }
-    if (jobMatchScore) {
+    if (jobMatchScore)
       filter["aiResumeToJobAnalysis.jobMatchScore"] = {
         $gte: Number(jobMatchScore),
       };
-    }
 
-    const myJobs = await Application.find(filter)
+    const applications = await Application.find(filter)
       .populate("jobId", "title")
-      .populate("companyId", "name")
+      .populate("candidateId", "plavistScore profileStatus skills")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limitNum);
 
+    const enriched = applications.map((app) => {
+      const match = app.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
+      return {
+        ...app.toObject(),
+        aiBreakdown: `Matches ${Math.round(match / 10)}/10 — ${app.aiFinalInterviewAnalysis?.summary || "Resume analysis pending"}`,
+      };
+    });
+
     const total = await Application.countDocuments(filter);
-
-    const totalPages = Math.ceil(total / limitNum);
-    const hasNextPage = pageNum < totalPages;
-    const hasPrevPage = pageNum > 1;
-
+    const companyId = applications[0]?.companyId;
+    if (companyId) {
+      await incrementApplicationUsage(companyId);
+    }
     sendPaginatedResponse(
       res,
-      myJobs,
+      enriched,
       {
         total,
         page: pageNum,
         limit: limitNum,
-        totalPages,
-        hasNextPage,
-        hasPrevPage,
+        totalPages: Math.ceil(total / limitNum),
+        hasNextPage: pageNum < Math.ceil(total / limitNum),
+        hasPrevPage: pageNum > 1,
       },
-      "My applications fetched successfully",
+      "Job applications fetched",
     );
   } catch (error) {
-    console.error("Error in getJobApplications controller:", error);
-    sendErrorRes(res, 500, error, "Failed to fetch my applications");
+    console.error("getJobApplications:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch applications");
   }
 };
 
-//Controller for starting an interview
 const getSingleApplication = async (req, res) => {
   try {
     const { applicationId } = req.params;
-    if (!applicationId) {
-      return sendValidationRes(res, 400, null, "Application ID is required");
-    }
-
     const application = await Application.findById(applicationId)
-      .populate(
-        "jobId",
-        "title description requirements responsibilities department experienceLevel skills workType",
-      )
-      .populate("companyId", "name description");
+      .populate("jobId", "title description skills experienceLevel")
+      .populate("companyId", "name")
+      .populate("candidateId", "plavistScore profileStatus skills");
 
     if (!application) {
       return sendErrorRes(res, 404, null, "Application not found");
     }
-    sendSuccessRes(res, 200, "Application fetched successfully", application);
+    if (application.companyId) {
+      await incrementApplicationUsage(application.companyId);
+    }
+    sendSuccessRes(res, 200, "Application fetched", application);
   } catch (error) {
-    console.error("Error in getSingleApplication controller:", error);
     sendErrorRes(res, 500, error, "Failed to fetch application");
   }
 };
 
-//Controller for updating an application status
 const updateApplicationStatus = async (req, res) => {
   try {
-    const userId = req.user.id;
     const { applicationId } = req.params;
-    if (!applicationId) {
-      return sendValidationRes(res, 400, null, "Application ID is required");
-    }
-
     const { status } = req.body;
     if (!status) {
-      return sendValidationRes(res, 400, null, "Status is required");
+      return sendValidationRes(res, null, "Status is required");
     }
 
-    const application = await Application.findOneAndUpdate(
-      { _id: applicationId },
+    const application = await Application.findByIdAndUpdate(
+      applicationId,
       { status },
       { new: true },
     );
-
     if (!application) {
       return sendErrorRes(res, 404, null, "Application not found");
     }
-
-    sendSuccessRes(
-      res,
-      200,
-      "Application status updated successfully",
-      application,
-    );
+    sendSuccessRes(res, 200, "Status updated", application);
   } catch (error) {
-    console.error("Error in updateApplicationStatus controller:", error);
-    sendErrorRes(res, 500, error, "Failed to update application status");
+    sendErrorRes(res, 500, error, "Failed to update status");
   }
 };
 
-//Controller for deleting an application
 const deleteApplication = async (req, res) => {
   try {
-    const userId = req.user.id;
     const { applicationId } = req.params;
-    if (!applicationId) {
-      return sendValidationRes(res, 400, null, "Application ID is required");
-    }
-
-    const application = await Application.findOneAndDelete({
-      _id: applicationId,
-    });
+    const application = await Application.findByIdAndDelete(applicationId);
     if (!application) {
       return sendErrorRes(res, 404, null, "Application not found");
     }
-    sendSuccessRes(res, 200, "Application deleted successfully");
+    sendSuccessRes(res, 200, "Application deleted");
   } catch (error) {
-    console.error("Error in deleteApplication controller:", error);
     sendErrorRes(res, 500, error, "Failed to delete application");
   }
 };
 
-//Controller for shortlisting an application - Bulk or Single
 const shortlistApplication = async (req, res) => {
   try {
-    const userId = req.user.id;
     const { applicationId } = req.params;
-    if (!applicationId) {
-      return sendValidationRes(res, 400, null, "Application ID is required");
-    }
+    const { scheduledAt, interviewNotes } = req.body;
 
-    const application = await Application.findOneAndUpdate(
-      { _id: applicationId },
+    const application = await Application.findByIdAndUpdate(
+      applicationId,
       { status: "shortlisted" },
       { new: true },
-    );
+    ).populate("jobId");
+
     if (!application) {
-      return sendErrorRes(
-        res,
-        404,
-        null,
-        "Application not found or not authorized",
-      );
-    }
-    const scheduledInterview = await scheduleInterview(applicationId);
-    if (!scheduledInterview.success) {
-      console.error(
-        "Error scheduling interview after shortlisting application:",
-        scheduledInterview.error,
-      );
+      return sendErrorRes(res, 404, null, "Application not found");
     }
 
-    sendSuccessRes(
-      res,
-      200,
-      "Application shortlisted successfully",
+    const scheduled = await scheduleInterview(applicationId, {
+      scheduledAt,
+      interviewNotes,
+    });
+
+    sendSuccessRes(res, 200, "Application shortlisted", {
       application,
-    );
-
-    //
+      interview: scheduled,
+    });
   } catch (error) {
-    console.error("Error in shortlistApplication controller:", error);
-    sendErrorRes(res, 500, error, "Failed to shortlist application");
+    sendErrorRes(res, 500, error, "Failed to shortlist");
   }
 };
 
-// ─── Application Stats — Admin (company-scoped) ───
+/** Candidate's own applications (talent pool members only). */
+const getMyApplications = async (req, res) => {
+  try {
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (!candidate) {
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, parseInt(req.query.limit, 10) || 20);
+    const skip = (page - 1) * limit;
+
+    const filter = { candidateId: candidate._id };
+    if (req.query.status) filter.status = req.query.status;
+
+    const [applications, total] = await Promise.all([
+      Application.find(filter)
+        .populate("jobId", "title workType experienceLevel applicationDeadline")
+        .populate("companyId", "name logo")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Application.countDocuments(filter),
+    ]);
+
+    return sendPaginatedResponse(
+      res,
+      applications,
+      { page, limit, total, totalPages: Math.ceil(total / limit) },
+      "Your applications",
+    );
+  } catch (error) {
+    console.error("getMyApplications:", error);
+    return sendErrorRes(res, 500, error, "Failed to fetch applications");
+  }
+};
+
 const getApplicationStats = async (req, res) => {
   try {
     const userId = req.user.id;
     const companyJob = await Jobs.findOne({ createdBy: userId });
     if (!companyJob) {
-      return sendSuccessRes(res, 200, "No applications yet", {
+      return sendSuccessRes(res, 200, "No applications", {
         total: 0,
         byStatus: [],
-        recentApplications: [],
         avgAiScore: 0,
+        avgJobMatch: 0,
       });
     }
+
     const companyId = companyJob.companyId;
 
-    const [byStatus, recentApplications, avgScoreAgg] = await Promise.all([
+    const [totalAgg, byStatusAgg, averagesAgg] = await Promise.all([
+      Application.countDocuments({ companyId }),
       Application.aggregate([
         { $match: { companyId } },
         { $group: { _id: "$status", count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
       ]),
-      Application.find({ companyId })
-        .sort({ createdAt: -1 })
-        .limit(10)
-        .populate("jobId", "title")
-        .select(
-          "applicantName applicantEmail status createdAt aiResumeToJobAnalysis",
-        ),
       Application.aggregate([
-        { $match: { companyId, "aiResumeToJobAnalysis.aiScore": { $gt: 0 } } },
+        { $match: { companyId } },
         {
           $group: {
             _id: null,
@@ -649,95 +559,23 @@ const getApplicationStats = async (req, res) => {
       ]),
     ]);
 
-    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
-    const avgScores = avgScoreAgg[0] || { avgAiScore: 0, avgJobMatch: 0 };
+    const averages = averagesAgg[0] || {};
 
-    sendSuccessRes(res, 200, "Application stats fetched successfully", {
-      total,
-      byStatus,
-      recentApplications,
-      avgAiScore: Math.round(avgScores.avgAiScore || 0),
-      avgJobMatch: Math.round(avgScores.avgJobMatch || 0),
+    sendSuccessRes(res, 200, "Stats", {
+      total: totalAgg,
+      byStatus: byStatusAgg.map((s) => ({ _id: s._id, count: s.count })),
+      avgAiScore: Number((averages.avgAiScore || 0).toFixed(2)),
+      avgJobMatch: Number((averages.avgJobMatch || 0).toFixed(2)),
     });
   } catch (error) {
-    console.error("Error in getApplicationStats controller:", error);
-    sendErrorRes(res, 500, error, "Failed to fetch application stats");
-  }
-};
-
-// ─── Application Stats — Super Admin (platform-wide) ───
-const getApplicationStatsAdmin = async (req, res) => {
-  try {
-    const [byStatus, byCompany, recentApplications, avgScoreAgg] =
-      await Promise.all([
-        Application.aggregate([
-          { $group: { _id: "$status", count: { $sum: 1 } } },
-          { $sort: { count: -1 } },
-        ]),
-        Application.aggregate([
-          { $group: { _id: "$companyId", count: { $sum: 1 } } },
-          { $sort: { count: -1 } },
-          { $limit: 10 },
-          {
-            $lookup: {
-              from: "companies",
-              localField: "_id",
-              foreignField: "_id",
-              as: "company",
-            },
-          },
-          {
-            $unwind: { path: "$company", preserveNullAndEmptyArrays: true },
-          },
-          { $project: { companyName: "$company.name", count: 1 } },
-        ]),
-        Application.find()
-          .sort({ createdAt: -1 })
-          .limit(10)
-          .populate("jobId", "title")
-          .populate("companyId", "name")
-          .select("applicantName applicantEmail status createdAt"),
-        Application.aggregate([
-          {
-            $match: {
-              "aiResumeToJobAnalysis.aiScore": { $gt: 0 },
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              avgAiScore: { $avg: "$aiResumeToJobAnalysis.aiScore" },
-              avgJobMatch: { $avg: "$aiResumeToJobAnalysis.jobMatchScore" },
-            },
-          },
-        ]),
-      ]);
-
-    const total = byStatus.reduce((sum, s) => sum + s.count, 0);
-    const avgScores = avgScoreAgg[0] || { avgAiScore: 0, avgJobMatch: 0 };
-
-    sendSuccessRes(
-      res,
-      200,
-      "Platform application stats fetched successfully",
-      {
-        total,
-        byStatus,
-        byCompany,
-        recentApplications,
-        avgAiScore: Math.round(avgScores.avgAiScore || 0),
-        avgJobMatch: Math.round(avgScores.avgJobMatch || 0),
-      },
-    );
-  } catch (error) {
-    console.error("Error in getApplicationStatsAdmin controller:", error);
-    sendErrorRes(res, 500, error, "Failed to fetch platform application stats");
+    sendErrorRes(res, 500, error, "Failed to fetch stats");
   }
 };
 
 export {
-  publicApply,
   applyToJob,
+  getMyApplications,
+  getApplicationReport,
   getAllApplications,
   getAllCompanyApplications,
   getJobApplications,
@@ -746,5 +584,4 @@ export {
   deleteApplication,
   shortlistApplication,
   getApplicationStats,
-  getApplicationStatsAdmin,
 };

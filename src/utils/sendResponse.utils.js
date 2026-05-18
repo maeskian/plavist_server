@@ -1,29 +1,21 @@
 /**
- * @param {import('express').Response} res
- * @param {number} statusCode
- * @param {string} message
- * @param {any} data
+ * Standard API response: { success, data, message, error }
  */
 
 export const sendSuccessRes = (
   res,
   statusCode = 200,
-  message = "Request Sucessfull",
+  message = "Request successful",
   data = {},
 ) => {
   res.status(statusCode).json({
-    status: "Success",
+    success: true,
     message,
     data,
+    error: null,
   });
 };
 
-/**
- * @param {import('express').Response} res
- * @param {number} statusCode
- * @param {string} message
- * @param {any} data
- */
 export const sendErrorRes = (
   res,
   statusCode = 500,
@@ -31,37 +23,26 @@ export const sendErrorRes = (
   message = "Internal Server Error",
 ) => {
   res.status(statusCode).json({
-    status: "Error",
+    success: false,
     message,
-    error,
+    data: null,
+    error: error?.message || error || message,
   });
 };
 
-/**
- * @param {import('express').Response} res
- * @param {number} statusCode
- * @param {string} message
- * @param {any} data
- */
 export const sendValidationRes = (
   res,
   errors,
   message = "Validation Error",
 ) => {
   res.status(400).json({
-    status: "Error",
+    success: false,
     message,
-    errors,
+    data: null,
+    error: errors,
   });
 };
 
-/**
- *
- * @param {import('express').Response} res
- * @param {any} data
- * @param {any} pagination
- * @param {string} message
- */
 export const sendPaginatedResponse = (
   res,
   data,
@@ -69,9 +50,10 @@ export const sendPaginatedResponse = (
   message = "Success",
 ) => {
   res.status(200).json({
-    status: "success",
+    success: true,
     message,
     data,
     pagination,
+    error: null,
   });
 };

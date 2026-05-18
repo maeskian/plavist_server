@@ -7,44 +7,45 @@ import InterviewConversation from "../models/InterviewConversation.js";
 import { aiResumeAnalysis } from "../services/AiResumeAnalyser.js";
 import { generateConversationAnalysis } from "../services/AiInterviewConversation.js";
 import { recalculateAndSaveProfileScore } from "../utils/candidateProfileUtils.js";
+import {
+  addDays,
+  GENERAL_RETRY_DAYS,
+  SKILL_RETRY_DAYS,
+  markTalentPoolReady,
+} from "../utils/candidateProfileStatus.utils.js";
 import Candidate from "../models/Candidate.js";
+import {
+  sendGeneralPassEmail,
+  sendGeneralFailEmail,
+  sendSkillPassEmail,
+  sendSkillFailEmail,
+} from "../services/mail.service.js";
+import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
 
-/**
- * Resume Analysis Processor
- */
+const GENERAL_PASS_SCORE = 60;
+const SKILL_PASS_TECH_SCORE = 65;
+const JOB_PASS_SCORE = 70;
+
 export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   try {
     const existingJob = await Jobs.findById(jobId);
-
     if (!existingJob) {
       throw new Error(`Job not found for ID: ${jobId}`);
     }
 
     let extractedText = "";
-
     if (resume) {
       try {
         const fileBuffer = fs.readFileSync(resume);
-
         const { default: pdfParse } =
           await import("pdf-parse/lib/pdf-parse.js");
-
         const pdfData = await pdfParse(fileBuffer);
-
         extractedText = pdfData.text;
-
-        console.log(
-          `[JobProcessor] ✅ PDF parsed | chars extracted: ${extractedText.length}`,
-        );
       } catch (pdfError) {
         console.error("[JobProcessor] PDF parse failed:", pdfError.message);
-
         await Application.findByIdAndUpdate(applicationId, {
-          $set: {
-            analysisResume: "failed",
-          },
+          $set: { analysisResume: "failed" },
         });
-
         return;
       }
     }
@@ -63,36 +64,23 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
         extractedSkills: aiData.extractedSkills,
         extractedExperience: aiData.extractedExperience,
         experienceLevel: aiData.experienceLevel,
-
         "aiResumeToJobAnalysis.aiScore": aiData.aiResumeToJobAnalysis.aiScore,
-
         "aiResumeToJobAnalysis.jobRelevanceScore":
           aiData.aiResumeToJobAnalysis.jobRelevanceScore,
-
         "aiResumeToJobAnalysis.jobMatchScore":
           aiData.aiResumeToJobAnalysis.jobMatchScore,
       },
     });
-
-    console.log(
-      `[JobProcessor] ✅ Application ${applicationId} enriched with AI scores`,
-    );
   } catch (error) {
     console.error("[JobProcessor] Resume analysis error:", error.message);
-
     try {
       await Application.findByIdAndUpdate(applicationId, {
-        $set: {
-          analysisResume: "failed",
-        },
+        $set: { analysisResume: "failed" },
       });
     } catch (_) {}
   }
 }
 
-/**
- * Final Interview Analysis Processor
- */
 export async function processFinalAnalysis({ interviewId }) {
   try {
     const interview = await Interview.findById(interviewId)
@@ -104,208 +92,157 @@ export async function processFinalAnalysis({ interviewId }) {
       return;
     }
 
-    console.log("Interview Type:", interview.interviewType);
-    console.log("CompanyId:", interview.companyId);
-    console.log("JobId:", interview.jobId);
-
-    const conversation = await InterviewConversation.findOne({
-      interviewId,
-    });
-
-    if (!conversation || conversation.messages.length === 0) {
-      console.error(
-        `[JobProcessor] No conversation found for interview: ${interviewId}`,
-      );
+    const conversation = await InterviewConversation.findOne({ interviewId });
+    if (!conversation?.messages?.length) {
+      console.error(`[JobProcessor] No conversation for interview: ${interviewId}`);
       return;
     }
 
     let aiSettings = null;
-
-    /**
-     * Only load company AI settings
-     * for job-specific interviews
-     */
-    if (interview.interviewType === "job_specific") {
-      if (!interview.companyId) {
-        console.error(
-          `[JobProcessor] Missing companyId for job-specific interview: ${interviewId}`,
-        );
-        return;
-      }
-
+    if (interview.interviewType === "job_specific" && interview.companyId) {
       const companyId = interview.companyId._id || interview.companyId;
-
-      aiSettings = await AiSettings.findOne({
-        companyId,
-      });
+      aiSettings = await AiSettings.findOne({ companyId });
     }
 
-    /**
-     * Safe job handling
-     */
     const job = interview.jobId || {};
-
-    /**
-     * Generate AI interview analysis
-     */
     const analysisData = await generateConversationAnalysis({
       candidateName: interview.candidateName,
-
-      jobTitle: job.title || "General Interview",
-
+      jobTitle: job.title || "Interview",
       experienceLevel: job.experienceLevel || null,
-
       messages: conversation.messages,
-
       settings: aiSettings?.finalAnalyser || null,
     });
 
-    /**
-     * Save analysis into Interview
-     */
     interview.aiAnalysis = {
       overallScore: analysisData.overallScore,
       communicationScore: analysisData.communicationScore,
-
       technicalScore: analysisData.technicalScore,
-
       summary: analysisData.summary,
-
       strengths: analysisData.strengths || [],
-
       weaknesses: analysisData.weaknesses || [],
-
       greenFlags: analysisData.greenFlags || [],
-
       redFlags: analysisData.redFlags || [],
-
       recommendation: analysisData.recommendation,
-
       analyzedAt: new Date(),
     };
-
     interview.status = "analyzed";
-
     await interview.save();
 
-    console.log(
-      `[JobProcessor] ✅ Analysis saved | interview: ${interviewId} | score: ${analysisData.overallScore}`,
-    );
+    const candidate = interview.candidateId
+      ? await Candidate.findById(interview.candidateId).populate("userId")
+      : null;
+    const candidateName =
+      interview.candidateName || candidate?.userId?.name || "Candidate";
+    const email = interview.candidateEmail || candidate?.contactEmail;
 
-    /**
-     * GENERAL INTERVIEW FLOW
-     */
     if (interview.interviewType === "general") {
       const score = analysisData.overallScore || 0;
-
-      const passed = score >= 15;
-
-      const updateData = {
-        "generalInterview.status": passed ? "passed" : "failed",
-
-        "generalInterview.score": score,
-
-        "generalInterview.completedAt": new Date(),
-
-        hasTakenGeneralInterview: true,
-      };
-
-      if (!interview.candidateId) {
-        console.error(
-          `[JobProcessor] Missing candidateId for general interview: ${interviewId}`,
-        );
-        return;
-      }
+      const passed = score >= GENERAL_PASS_SCORE;
 
       await Candidate.findByIdAndUpdate(interview.candidateId, {
-        $set: updateData,
+        $set: {
+          "generalInterview.status": passed ? "passed" : "failed",
+          "generalInterview.score": score,
+          "generalInterview.completedAt": new Date(),
+          "generalInterview.retryAvailableAt": passed
+            ? null
+            : addDays(GENERAL_RETRY_DAYS),
+          hasTakenGeneralInterview: true,
+        },
+        $push: {
+          completedInterviews: {
+            interviewId: interview._id,
+            interviewType: "general",
+            score,
+            completedAt: new Date(),
+          },
+        },
       });
 
-      /**
-       * Recalculate candidate profile score
-       */
-      try {
+      await recalculateAndSaveProfileScore(interview.candidateId);
+
+      if (email) {
+        const frontendUrl =
+          process.env.FRONTEND_URL || "http://localhost:3000";
+        if (passed) {
+          await sendGeneralPassEmail({
+            to: email,
+            candidateName,
+            skillInterviewUrl: `${frontendUrl}/dashboard/candidate`,
+          }).catch((e) => console.error("[Email] general pass:", e.message));
+        } else {
+          await sendGeneralFailEmail({ to: email, candidateName }).catch(
+            (e) => console.error("[Email] general fail:", e.message),
+          );
+        }
+      }
+      return;
+    }
+
+    if (interview.interviewType === "skill_based") {
+      const techScore =
+        analysisData.technicalScore ?? analysisData.overallScore ?? 0;
+      const passed = techScore >= SKILL_PASS_TECH_SCORE;
+      const skillsCovered = interview.metadata?.skillsCovered || [];
+
+      await Candidate.findByIdAndUpdate(interview.candidateId, {
+        $push: {
+          skillInterviews: {
+            interviewId: interview._id,
+            skillsCovered,
+            status: passed ? "passed" : "failed",
+            overallScore: techScore,
+            completedAt: new Date(),
+            retryAvailableAt: passed ? null : addDays(SKILL_RETRY_DAYS),
+          },
+          completedInterviews: {
+            interviewId: interview._id,
+            interviewType: "skill_based",
+            score: techScore,
+            completedAt: new Date(),
+          },
+        },
+      });
+
+      if (passed) {
+        await markTalentPoolReady(interview.candidateId);
         await recalculateAndSaveProfileScore(interview.candidateId);
-      } catch (scoreErr) {
-        console.error(
-          "[JobProcessor] Profile score recalculation failed:",
-          scoreErr.message,
+        if (email) {
+          await sendSkillPassEmail({ to: email, candidateName }).catch(
+            (e) => console.error("[Email] skill pass:", e.message),
+          );
+        }
+      } else if (email) {
+        await sendSkillFailEmail({ to: email, candidateName }).catch((e) =>
+          console.error("[Email] skill fail:", e.message),
         );
       }
-
-      console.log(
-        `[JobProcessor] ✅ General interview completed for candidate ${interview.candidateId} | status: ${
-          passed ? "passed" : "failed"
-        } | score: ${score}`,
-      );
-
       return;
     }
 
-    /**
-     * JOB-SPECIFIC FLOW
-     */
+    if (interview.interviewType === "job_specific" && interview.applicationId) {
+      await Application.findByIdAndUpdate(interview.applicationId, {
+        $set: {
+          status: "ai_interview_complete",
+          "aiFinalInterviewAnalysis.matchScore":
+            analysisData.matchScore || analysisData.overallScore,
+          "aiFinalInterviewAnalysis.summary": analysisData.summary,
+          "aiFinalInterviewAnalysis.strengths": analysisData.strengths || [],
+          "aiFinalInterviewAnalysis.weaknesses": analysisData.weaknesses || [],
+          "aiFinalInterviewAnalysis.analyzedAt": new Date(),
+          "aiFinalInterviewAnalysis.recommendation":
+            analysisData.recommendation,
+        },
+      });
 
-    const autoReject = aiSettings?.finalAnalyser?.autoReject !== false;
-
-    const autoRejectThreshold =
-      aiSettings?.finalAnalyser?.autoRejectThreshold ?? 30;
-
-    const autoShortlistThreshold =
-      aiSettings?.finalAnalyser?.autoShortlistThreshold ?? 70;
-
-    const score = analysisData.overallScore || 0;
-
-    let newStatus = "ai_interview_complete";
-
-    if (autoReject && score < autoRejectThreshold) {
-      newStatus = "ai_rejected";
-    } else if (score >= autoShortlistThreshold) {
-      newStatus = "ai_shortlisted";
+      // Strict: both interview score and resume match must clear 70
+      await handleJobInterviewDecision({
+        applicationId: interview.applicationId,
+        interviewId: interview._id,
+        overallScore: analysisData.overallScore || 0,
+        summary: analysisData.summary,
+      });
     }
-
-    const rejectionReason =
-      newStatus === "ai_rejected"
-        ? analysisData.summary || "Did not meet requirements"
-        : null;
-
-    /**
-     * Update Application
-     */
-    if (!interview.applicationId) {
-      console.error(
-        `[JobProcessor] Missing applicationId for interview: ${interviewId}`,
-      );
-      return;
-    }
-
-    await Application.findByIdAndUpdate(interview.applicationId, {
-      $set: {
-        status: newStatus,
-
-        "aiFinalInterviewAnalysis.matchScore": analysisData.matchScore || score,
-
-        "aiFinalInterviewAnalysis.summary": analysisData.summary,
-
-        "aiFinalInterviewAnalysis.strengths": analysisData.strengths || [],
-
-        "aiFinalInterviewAnalysis.weaknesses": analysisData.weaknesses || [],
-
-        "aiFinalInterviewAnalysis.greenFlags": analysisData.greenFlags || [],
-
-        "aiFinalInterviewAnalysis.redFlags": analysisData.redFlags || [],
-
-        "aiFinalInterviewAnalysis.analyzedAt": new Date(),
-
-        "aiFinalInterviewAnalysis.recommendation": analysisData.recommendation,
-
-        "aiFinalInterviewAnalysis.aiRejectionReason": rejectionReason,
-      },
-    });
-
-    console.log(
-      `[JobProcessor] ✅ Application ${interview.applicationId} → ${newStatus}`,
-    );
   } catch (error) {
     console.error("[JobProcessor] Final analysis error:", error);
   }

@@ -24,7 +24,8 @@ const interviewSchema = new Schema(
     candidatePhone: { type: String, required: true },
     interviewType: {
       type: String,
-      enum: ["general", "skill_based", "practise-skill", "job_specific"],
+      enum: ["general", "skill_based", "job_specific"],
+      default: "job_specific",
     },
     isPaidRetry: {
       type: Boolean,
@@ -41,6 +42,9 @@ const interviewSchema = new Schema(
       enum: ["pending", "in_progress", "completed", "analyzed"],
       default: "pending",
     },
+    scheduledAt: { type: Date, default: null },
+    interviewNotes: { type: String, default: "" },
+    metadata: { type: Schema.Types.Mixed, default: {} },
     timeLimitMinutes: { type: Number, default: 30 },
     questionsAsked: { type: Number, default: 0 },
     startedAt: { type: Date, default: null },

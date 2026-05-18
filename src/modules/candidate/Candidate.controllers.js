@@ -11,9 +11,11 @@ import {
   recalculateAndSaveProfileScore,
 } from "../../utils/candidateProfileUtils.js";
 import Candidate from "../../models/Candidate.js";
+import Interview from "../../models/Interview.js";
 import JobPreference from "../../models/JobPreference.js";
 import User from "../../models/User.js";
-import { createGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
+import { syncProfileStatus } from "../../utils/candidateProfileStatus.utils.js";
+import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
 
 // ============================================
 // CREATE CANDIDATE
@@ -62,24 +64,12 @@ const createCandidate = async (req, res) => {
       education: normalizeToArray(education),
       socialLinks: normalizeToArray(socialLinks),
       experienceYears: experienceYears || {},
-      profileScore: 25,
+      profileStatus: "PROFILE_INCOMPLETE",
       plavistScore: 25,
       hasTakenGeneralInterview: false,
     });
 
-    await recalculateAndSaveProfileScore(candidate._id);
-
-    // After await recalculateAndSaveProfileScore(candidate._id);
-
-    try {
-      await createGeneralInterviewForCandidate(candidate._id);
-      console.log(`[Candidate] General interview created for ${candidate._id}`);
-    } catch (err) {
-      console.error(
-        "[Candidate] Failed to create general interview:",
-        err.message,
-      );
-    }
+    await syncProfileStatus(candidate._id);
 
     const updatedCandidate = await Candidate.findById(candidate._id);
 
@@ -125,7 +115,7 @@ const updateCandidateProfile = async (req, res) => {
     });
 
     await candidate.save();
-    await recalculateAndSaveProfileScore(candidate._id);
+    await syncProfileStatus(candidate._id);
 
     const updated = await Candidate.findById(candidate._id).populate(
       "jobPreference",
@@ -320,7 +310,32 @@ const getMyProfile = async (req, res) => {
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    return sendSuccessRes(res, 200, "Profile fetched successfully", candidate);
+    const lastSkill =
+      candidate.skillInterviews?.[candidate.skillInterviews.length - 1];
+
+    const profile = candidate.toObject();
+
+    // Expose interview token for in-app general interview (pending / in_progress)
+    if (profile.generalInterview?.interviewId) {
+      const generalInterview = await Interview.findById(
+        profile.generalInterview.interviewId,
+      ).select("token status");
+      if (
+        generalInterview &&
+        ["pending", "in_progress"].includes(generalInterview.status)
+      ) {
+        profile.generalInterview.token = generalInterview.token;
+      }
+    }
+
+    return sendSuccessRes(res, 200, "Profile fetched successfully", {
+      ...profile,
+      skillRetryCredits: candidate.skillRetryCredits || 0,
+      skillRetryPricing: CANDIDATE_PAYMENTS.skillInterviewRetry,
+      canPaySkillRetry:
+        lastSkill?.status === "failed" &&
+        candidate.profileStatus !== "TALENT_POOL_READY",
+    });
   } catch (error) {
     console.error("getMyProfile error:", error);
     return sendErrorRes(res, 500, error, "Failed to fetch profile");

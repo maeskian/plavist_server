@@ -1,6 +1,7 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
+import { requireGeneralPassed } from "../../middlewares/candidateGates.middleware.js";
 import {
   getAllInterviews,
   getInterviewDetailsByToken,
@@ -9,35 +10,18 @@ import {
   generateTTSAudio,
   getCompanyInterviews,
   getInterviewStats,
-  getInterviewStatsAdmin,
   getInterviewById,
+  startSkillInterview,
 } from "./Interview.controllers.js";
 
 const router = Router();
 
-// Interview Stats - Admin (company-scoped)
 router.get("/stats", verifyToken, verifyRole("admin"), getInterviewStats);
 
-// Interview Stats - Super Admin (platform-wide)
-router.get(
-  "/stats/admin",
-  verifyToken,
-  verifyRole("super-admin"),
-  getInterviewStatsAdmin,
-);
+router.get("/company", verifyToken, verifyRole("admin"), getCompanyInterviews);
 
-//Get company Interviews (must be before any /:param routes)
-router.get("/company", verifyToken, getCompanyInterviews);
+router.get("/", verifyToken, verifyRole("admin"), getAllInterviews);
 
-//Get all Interviews
-router.get(
-  "/",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  getAllInterviews,
-);
-
-// Get interview detail by ID (admin, company-scoped)
 router.get(
   "/detail/:interviewId",
   verifyToken,
@@ -45,7 +29,14 @@ router.get(
   getInterviewById,
 );
 
-//Get interview details for a candidate-facing token (no JWT needed)
+router.post(
+  "/skill/start",
+  verifyToken,
+  verifyRole("candidate"),
+  requireGeneralPassed,
+  startSkillInterview,
+);
+
 router.get(
   "/:token",
   verifyToken,
@@ -53,7 +44,6 @@ router.get(
   getInterviewDetailsByToken,
 );
 
-//Single interview endpoint — start, converse, or resume (no JWT needed)
 router.post(
   "/conversation/:token",
   verifyToken,
@@ -61,10 +51,19 @@ router.post(
   handleInterviewConversation,
 );
 
-//End Interview manually (no JWT needed)
-router.post("/end/:token", verifyToken, verifyRole("candidate"), endInterview);
+router.post(
+  "/end/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  endInterview,
+);
 
-// Generate TTS audio for AI response via Groq (no JWT needed, validated by interview token)
-router.post("/tts/:token", generateTTSAudio);
+// TTS requires auth so interview tokens cannot be abused for Groq quota.
+router.post(
+  "/tts/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  generateTTSAudio,
+);
 
 export default router;

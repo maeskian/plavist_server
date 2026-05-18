@@ -1,5 +1,6 @@
 import Company from "../../models/Company.js";
 import { generateSlug } from "../../utils/generateSlug.utils.js";
+import { ensureCompanySubscription } from "../../services/subscription.service.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -134,8 +135,14 @@ const createCompany = async (req, res) => {
       createdBy: userId,
     });
 
+    const subscription = await ensureCompanySubscription(
+      newCompany._id,
+      userId,
+    );
+
     sendSuccessRes(res, 201, "Company created successfully", {
       company: newCompany,
+      subscription,
     });
   } catch (error) {
     console.error("Error in createCompany controller:", error);

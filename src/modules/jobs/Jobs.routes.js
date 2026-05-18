@@ -1,6 +1,8 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
+import { requireTalentPoolReady } from "../../middlewares/candidateGates.middleware.js";
+import { requireActiveJobSlot } from "../../middlewares/subscription.middleware.js";
 import {
   createJob,
   createJobWithAI,
@@ -11,62 +13,51 @@ import {
   deleteJob,
   jobsStats,
   singleJobStat,
-  getAllJobsAdmin,
-  jobsStatsAdmin,
 } from "./Jobs.controllers.js";
 
 const router = Router();
 
-//Get Jobs Route (public)
-router.get("/", getJobs);
+const optionalAuth = (req, res, next) => {
+  const header = req.headers.authorization;
+  if (!header?.startsWith("Bearer ")) return next();
+  return verifyToken(req, res, next);
+};
 
-// Job Stats - Admin (company-scoped)
-router.get(
-  "/stats",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  jobsStats,
-);
+const getJobsWithCandidateGate = (req, res, next) => {
+  if (req.user?.role === "candidate") {
+    return requireTalentPoolReady(req, res, () => getJobs(req, res));
+  }
+  return getJobs(req, res);
+};
 
-// Job Stats - Super Admin (platform-wide)
-router.get(
-  "/stats/admin",
-  verifyToken,
-  verifyRole("super-admin"),
-  jobsStatsAdmin,
-);
+router.get("/", optionalAuth, getJobsWithCandidateGate);
 
-// Super Admin: Get ALL jobs across all companies
-router.get("/all", verifyToken, verifyRole("super-admin"), getAllJobsAdmin);
+router.get("/stats", verifyToken, verifyRole("admin"), jobsStats);
 
-//Get Jobs for my Company Route
 router.get("/me", verifyToken, verifyRole("admin"), getMyJobs);
 
-//Get Job by ID Route (public)
 router.get("/:id", getJobById);
 
-//Create Job manually Route
 router.post(
   "/create",
   verifyToken,
-  verifyRole("super-admin", "admin"),
+  verifyRole("admin"),
+  requireActiveJobSlot,
   createJob,
 );
 
-//Create Job with AI Route
-router.post("/create/ai", verifyToken, verifyRole("admin"), createJobWithAI);
+router.post(
+  "/create/ai",
+  verifyToken,
+  verifyRole("admin"),
+  requireActiveJobSlot,
+  createJobWithAI,
+);
 
-//Update Job Route
 router.put("/:id", verifyToken, verifyRole("admin"), updateJob);
 
-//Delete Job Route
 router.delete("/:id", verifyToken, verifyRole("admin"), deleteJob);
 
-router.get(
-  "/:id/stats",
-  verifyToken,
-  verifyRole("super-admin", "admin"),
-  singleJobStat,
-);
+router.get("/:id/stats", verifyToken, verifyRole("admin"), singleJobStat);
 
 export default router;

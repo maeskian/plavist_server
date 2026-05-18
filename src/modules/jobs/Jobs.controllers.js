@@ -11,6 +11,8 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import Application from "../../models/Application.js";
 import mongoose from "mongoose";
+import { notifyMatchingCandidates } from "../../services/notifyTalentPool.service.js";
+import { assertCanPublishJob } from "../../services/subscription.service.js";
 
 // Normalize skills: lowercase + trim, remove blanks, deduplicate
 const normalizeSkills = (raw) => {
@@ -98,8 +100,14 @@ const createJob = async (req, res) => {
       salary,
       disclosed,
       equity,
-      status,
+      status: status || "published",
     });
+
+    if (newJob.status === "published") {
+      notifyMatchingCandidates(newJob._id).catch((e) =>
+        console.error("[Jobs] talent pool notify:", e.message),
+      );
+    }
 
     sendSuccessRes(res, 201, "Job created successfully", { job: newJob });
   } catch (error) {
@@ -196,8 +204,13 @@ const createJobWithAI = async (req, res) => {
       equity: aiJob.equity,
       createdBy: userId,
       companyId: existingCompany._id,
-      status: "draft",
+      status: "published",
     });
+
+    notifyMatchingCandidates(newJob._id).catch((e) =>
+      console.error("[Jobs] talent pool notify:", e.message),
+    );
+
     sendSuccessRes(res, 201, "Job created with AI successfully", {
       job: newJob,
     });
@@ -293,7 +306,8 @@ const getJobs = async (req, res) => {
     const limitNum = parseInt(limit) || 10;
     const skip = (pageNum - 1) * limitNum;
 
-    const filter = {};
+    // Gate-keeping: only published roles are visible on the public job board
+    const filter = { status: "published" };
 
     if (search) {
       filter.$or = [
@@ -391,9 +405,32 @@ const updateJob = async (req, res) => {
       return sendErrorRes(res, 400, null, "Job ID is required");
     }
 
+    const previous = await Jobs.findById(id);
+    const userId = req.user.id;
+
+    if (
+      req.body.status === "published" &&
+      previous?.status !== "published" &&
+      previous?.companyId
+    ) {
+      const check = await assertCanPublishJob(previous.companyId, userId);
+      if (!check.allowed) {
+        return sendErrorRes(res, 403, { code: check.code, ...check }, check.message);
+      }
+    }
+
     const job = await Jobs.findByIdAndUpdate(id, req.body, { new: true });
     if (!job) {
       return sendErrorRes(res, 404, null, "Job not found");
+    }
+
+    if (
+      job.status === "published" &&
+      previous?.status !== "published"
+    ) {
+      notifyMatchingCandidates(job._id).catch((e) =>
+        console.error("[Jobs] talent pool notify:", e.message),
+      );
     }
 
     sendSuccessRes(res, 200, "Job updated successfully", job);

@@ -1,4 +1,5 @@
 import Candidate from "../models/Candidate.js";
+import { syncProfileStatus } from "./candidateProfileStatus.utils.js";
 
 const SCORE_WEIGHTS = {
   base: 25,
@@ -53,11 +54,13 @@ export const calculateProfileScoreLogic = (candidate) => {
 
   // Skill interview done?
   const hasSkill =
-    Array.isArray(candidate.completedInterviews) &&
-    candidate.completedInterviews.some(
-      (i) =>
-        i.interviewType === "skill" || i.interviewType === "practise-skill",
-    );
+    (Array.isArray(candidate.completedInterviews) &&
+      candidate.completedInterviews.some(
+        (i) =>
+          i.interviewType === "skill" || i.interviewType === "skill_based",
+      )) ||
+    (Array.isArray(candidate.skillInterviews) &&
+      candidate.skillInterviews.some((s) => s.status === "passed"));
 
   if (hasSkill) {
     score += SCORE_WEIGHTS.skillInterview;
@@ -72,9 +75,9 @@ export const recalculateAndSaveProfileScore = async (candidateId) => {
     if (!candidate) return null;
 
     const newScore = calculateProfileScoreLogic(candidate);
-    candidate.profileScore = newScore;
     candidate.plavistScore = newScore;
     await candidate.save();
+    await syncProfileStatus(candidateId);
     return newScore;
   } catch (error) {
     console.error("[ProfileScore] Recalculation failed:", error);

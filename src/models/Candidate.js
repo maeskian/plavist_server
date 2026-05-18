@@ -1,4 +1,3 @@
-// src/models/Candidate.js  (note the correct spelling)
 import { Schema, model } from "mongoose";
 
 const SocialLinkSchema = new Schema({
@@ -27,7 +26,6 @@ const EducationSchema = new Schema({
 });
 
 const ExperienceYearsSchema = new Schema({
-  // renamed for clarity
   years: { type: Number, default: 0 },
   months: { type: Number, default: 0 },
   isFresher: { type: Boolean, default: false },
@@ -45,6 +43,12 @@ const candidateSchema = new Schema(
     contactPhone: { type: String, default: "" },
     contactEmail: { type: String, default: "" },
 
+    profileStatus: {
+      type: String,
+      enum: ["PROFILE_INCOMPLETE", "PROFILE_COMPLETE", "TALENT_POOL_READY"],
+      default: "PROFILE_INCOMPLETE",
+    },
+
     skills: { type: [String], default: [] },
     experienceLevel: {
       type: String,
@@ -58,19 +62,19 @@ const candidateSchema = new Schema(
     },
     experienceYears: { type: ExperienceYearsSchema, default: () => ({}) },
 
-    resume: { type: String, default: "" }, // store URL/path
-    workExperience: [WorkExperienceSchema], // FIXED TYPO
+    resume: { type: String, default: "" },
+    workExperience: [WorkExperienceSchema],
     education: [EducationSchema],
     socialLinks: [SocialLinkSchema],
 
-    plavistScore: { type: Number, default: 30, min: 0, max: 100 }, // keep both for now or remove one
+    plavistScore: { type: Number, default: 30, min: 0, max: 100 },
 
     completedInterviews: [
       {
         interviewId: { type: Schema.Types.ObjectId, ref: "Interview" },
         interviewType: {
           type: String,
-          enum: ["general", "skill", "practise-skill", "job_specific"],
+          enum: ["general", "skill", "skill_based", "job_specific"],
         },
         score: { type: Number, default: 0 },
         completedAt: { type: Date, default: Date.now },
@@ -81,7 +85,7 @@ const candidateSchema = new Schema(
     applications: [{ type: Schema.Types.ObjectId, ref: "Application" }],
 
     isActive: { type: Boolean, default: true },
-    hasTakenGeneralInterview: { type: Boolean, default: false }, // FIXED
+    hasTakenGeneralInterview: { type: Boolean, default: false },
 
     generalInterview: {
       interviewId: { type: Schema.Types.ObjectId, ref: "Interview" },
@@ -92,6 +96,7 @@ const candidateSchema = new Schema(
       },
       score: { type: Number, default: null },
       completedAt: { type: Date, default: null },
+      retryAvailableAt: { type: Date, default: null },
     },
     skillInterviews: [
       {
@@ -100,19 +105,18 @@ const candidateSchema = new Schema(
         status: { type: String, enum: ["passed", "failed"] },
         overallScore: Number,
         completedAt: Date,
+        retryAvailableAt: Date,
       },
     ],
     talentPoolEligible: { type: Boolean, default: false },
+
+    // Paid ₹119 skill retry bypasses 7-day cooldown (one credit = one retry)
+    skillRetryCredits: { type: Number, default: 0 },
   },
   { timestamps: true, versionKey: false },
 );
 
-// Optional but powerful: instance method so you can do candidate.calculateScore()
-candidateSchema.methods.calculateProfileScore = function () {
-  // implementation below
-  return calculateProfileScoreLogic(this);
-};
-
+candidateSchema.index({ profileStatus: 1, skills: 1 });
 candidateSchema.index({ talentPoolEligible: 1, "generalInterview.status": 1 });
 
 const Candidate = model("Candidate", candidateSchema);

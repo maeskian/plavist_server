@@ -9,15 +9,9 @@ import { generateOtp as generateOTP } from "../../utils/generateOtp.utils.js";
 import generateToken from "../../utils/generateToken.utils.js";
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
-import Config from "../../models/Config.js";
 import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
-
-// Returns true when the waitlist gate is active (defaults to true if key missing)
-const isWaitlistActive = async () => {
-  const doc = await Config.findOne({ key: "waitlist_active" });
-  return doc ? doc.value : true;
-};
+import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
 
 dotenv.config();
 
@@ -35,15 +29,6 @@ const sendOtpEmail = async (email, otp, name = "") => {
 //Controller for user registration
 const register = async (req, res) => {
   try {
-    if (await isWaitlistActive()) {
-      return sendErrorRes(
-        res,
-        403,
-        null,
-        "Registration is currently closed. We are in waitlist mode — sign up at /api/waitlist/join to get early access.",
-      );
-    }
-
     const { name, email, password, role = "admin" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
@@ -66,6 +51,7 @@ const register = async (req, res) => {
       const newCandidate = new Candidate({
         userId: newUser._id,
         contactEmail: email,
+        profileStatus: "PROFILE_INCOMPLETE",
       });
       await newCandidate.save();
     }
@@ -86,10 +72,10 @@ const register = async (req, res) => {
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
+    // OTP is emailed only — never return it in the API (production security).
     sendSuccessRes(res, 201, "User registered successfully", {
-      user: newUser,
+      user: sanitizeUser(newUser),
       token,
-      otp,
     });
   } catch (error) {
     console.error("Error in register controller:", error);
@@ -110,16 +96,6 @@ const login = async (req, res) => {
       return sendErrorRes(res, 400, null, "Invalid email or password");
     }
 
-    // Waitlist gate — super-admin can always log in to manage settings
-    if (user.role !== "super-admin" && (await isWaitlistActive())) {
-      return sendErrorRes(
-        res,
-        403,
-        null,
-        "Login is currently closed. We are in waitlist mode — sign up at /api/waitlist/join to get early access.",
-      );
-    }
-
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return sendErrorRes(res, 400, null, "Invalid email or password");
@@ -130,7 +106,10 @@ const login = async (req, res) => {
       role: user.role,
       isEmailVerified: user.isEmailVerified,
     });
-    sendSuccessRes(res, 200, "User logged in successfully", { user, token });
+    sendSuccessRes(res, 200, "User logged in successfully", {
+      user: sanitizeUser(user),
+      token,
+    });
   } catch (error) {
     console.error("Error in login controller:", error);
     sendErrorRes(res, 500, error, "Failed to login user");
@@ -208,7 +187,7 @@ const forgotPassword = async (req, res) => {
     // Send OTP via email
     await sendOtpEmail(email, otp);
 
-    sendSuccessRes(res, 200, "Password reset link sent successfully", { otp });
+    sendSuccessRes(res, 200, "Password reset OTP sent to your email");
   } catch (error) {
     console.error("Error in forgotPassword controller:", error);
     sendErrorRes(res, 500, error, "Failed to send password reset link");
@@ -279,7 +258,7 @@ const resendOtp = async (req, res) => {
     // Send OTP via email
     await sendOtpEmail(email, otp, user.name);
 
-    sendSuccessRes(res, 200, "OTP sent successfully", { otp });
+    sendSuccessRes(res, 200, "OTP sent successfully to your email");
   } catch (error) {
     console.error("Error in resendOtp controller:", error);
     sendErrorRes(res, 500, error, "Failed to resend OTP");

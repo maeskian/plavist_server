@@ -280,12 +280,22 @@ export const sendInterviewInviteEmail = async ({
   to,
   candidateName,
   jobTitle,
-  companyName,
+  companyName = "the company",
   interviewUrl,
+  scheduledAt,
+  jobDescription,
 }) => {
+  const scheduledLine = scheduledAt
+    ? `<p style="${emailStyles.paragraph}"><strong>Scheduled:</strong> ${new Date(scheduledAt).toLocaleString()}</p>`
+    : "";
+
+  const jobDetails = jobDescription
+    ? `<p style="${emailStyles.paragraph}; font-size: 13px; color: ${BRAND.lightText};">${jobDescription.slice(0, 300)}${jobDescription.length > 300 ? "..." : ""}</p>`
+    : "";
+
   await brevoSend({
     to,
-    subject: `🎯 You're Invited! ${jobTitle} Interview at ${companyName}`,
+    subject: `Interview scheduled for ${jobTitle}`,
     html: `
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
@@ -300,8 +310,10 @@ export const sendInterviewInviteEmail = async ({
             </p>
             
             <p style="${emailStyles.paragraph}">
-              Congratulations! 🚀 Your application for <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong> impressed the hiring team. You've been shortlisted for the next round!
+              Congratulations! Your application for <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong> impressed the hiring team. You've been shortlisted for the next round!
             </p>
+            ${scheduledLine}
+            ${jobDetails}
             
             <div style="${emailStyles.card}">
               <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -904,7 +916,7 @@ export const sendOfferEmail = async ({
 }) => {
   await brevoSend({
     to,
-    subject: `🎉 Congratulations! Job Offer Inside - ${jobTitle} at ${companyName}`,
+    subject: `Congratulations! You're hired for ${jobTitle}`,
     html: `
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
@@ -964,6 +976,118 @@ export const sendOfferEmail = async ({
 };
 
 // ============================================================================
+// FLOW EMAILS — general/skill pass-fail, job match, rejection report
+// ============================================================================
+
+const simpleEmail = async ({ to, subject, heading, body, ctaUrl, ctaLabel }) => {
+  await brevoSend({
+    to,
+    subject,
+    html: `
+      <div style="${emailStyles.container}">
+        <div style="${emailStyles.wrapper}">
+          <div style="${emailStyles.headerAlt}">
+            <h1 style="${emailStyles.heading}">${heading}</h1>
+          </div>
+          <div style="${emailStyles.content}">
+            ${body}
+            ${
+              ctaUrl
+                ? `<div style="${emailStyles.cta}"><a href="${ctaUrl}" style="${emailStyles.button}">${ctaLabel || "Continue"}</a></div>`
+                : ""
+            }
+          </div>
+          <div style="${emailStyles.footer}">
+            <p style="margin: 0; color: #999;">Plavist</p>
+          </div>
+        </div>
+      </div>
+    `,
+  });
+};
+
+export const sendGeneralPassEmail = async ({ to, candidateName, skillInterviewUrl }) =>
+  simpleEmail({
+    to,
+    subject: "General interview passed — skill interview unlocked",
+    heading: "Great job!",
+    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you passed the general interview. Your communication and clarity met our bar. Start your skill-based interview next.</p>`,
+    ctaUrl: skillInterviewUrl,
+    ctaLabel: "Start skill interview",
+  });
+
+export const sendGeneralFailEmail = async ({ to, candidateName }) =>
+  simpleEmail({
+    to,
+    subject: "General interview — try again in 3 days",
+    heading: "Keep going",
+    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you did not pass this round. Review your answers and retry in <strong>3 days</strong>. We encourage you to practice clarity and confidence.</p>`,
+  });
+
+export const sendSkillPassEmail = async ({ to, candidateName }) =>
+  simpleEmail({
+    to,
+    subject: "Welcome to the Plavist talent pool",
+    heading: "You're in the talent pool",
+    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you passed the skill interview. You can now browse published jobs and apply. We'll email you when new roles match your skills.</p>`,
+    ctaUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/jobs`,
+    ctaLabel: "Browse jobs",
+  });
+
+export const sendSkillFailEmail = async ({ to, candidateName }) =>
+  simpleEmail({
+    to,
+    subject: "Skill interview — retry in 7 days",
+    heading: "Almost there",
+    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you did not pass the skill interview this time. Retry in <strong>7 days</strong> after more practice on your core skills.</p>`,
+  });
+
+export const sendNewJobMatchEmail = async ({
+  to,
+  jobTitle,
+  companyName,
+  jobUrl,
+  matchingSkills = [],
+}) =>
+  simpleEmail({
+    to,
+    subject: `New job match: ${jobTitle}`,
+    heading: "New opportunity",
+    body: `<p style="${emailStyles.paragraph}"><strong>${companyName}</strong> posted <strong>${jobTitle}</strong>. Matching skills: ${matchingSkills.join(", ") || "see listing"}.</p>`,
+    ctaUrl: jobUrl,
+    ctaLabel: "View job",
+  });
+
+export const sendRejectionWithReportEmail = async ({
+  to,
+  candidateName,
+  jobTitle,
+  reportUrl,
+  summary,
+}) =>
+  brevoSend({
+    to,
+    subject: `Interview feedback for ${jobTitle}`,
+    html: `
+      <div style="${emailStyles.container}">
+        <div style="${emailStyles.wrapper}">
+          <div style="${emailStyles.headerAlt}">
+            <h1 style="${emailStyles.heading}">Interview feedback</h1>
+          </div>
+          <div style="${emailStyles.content}">
+            <p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>,</p>
+            <p style="${emailStyles.paragraph}">${summary}</p>
+            <p style="${emailStyles.paragraph}">View your detailed AI analysis report for constructive feedback.</p>
+            <div style="${emailStyles.cta}">
+              <a href="${reportUrl}" style="${emailStyles.button}">View analysis report</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    `,
+  });
+
+// ============================================================================
 // Export all functions for use in backend routes
 // ============================================================================
 export default {
@@ -976,4 +1100,10 @@ export default {
   sendRecruiterWelcomeEmail,
   sendApplicationReceivedEmail,
   sendOfferEmail,
+  sendGeneralPassEmail,
+  sendGeneralFailEmail,
+  sendSkillPassEmail,
+  sendSkillFailEmail,
+  sendNewJobMatchEmail,
+  sendRejectionWithReportEmail,
 };

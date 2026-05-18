@@ -23,8 +23,27 @@ const CorsOptions = {
   credentials: true,
 };
 
+import { razorpayWebhook } from "./modules/payments/Payments.controllers.js";
+
 const app = express();
 app.use(cors(CorsOptions));
+
+// Razorpay webhook needs raw body for signature verification
+app.post(
+  "/api/payments/webhook/razorpay",
+  express.raw({ type: "application/json" }),
+  (req, res, next) => {
+    req.rawBody = req.body?.toString?.() || "";
+    try {
+      req.body = req.rawBody ? JSON.parse(req.rawBody) : {};
+    } catch {
+      req.body = {};
+    }
+    next();
+  },
+  razorpayWebhook,
+);
+
 app.use(express.json());
 
 if (process.env.NODE_ENV === "development") {
