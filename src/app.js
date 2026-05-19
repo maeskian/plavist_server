@@ -56,12 +56,14 @@ app.get("/", (req, res) => {
 
 app.use("/api", appRoutes);
 
-// Serve uploaded files
-const uploadsPath =
-  process.env.NODE_ENV === "production"
-    ? "/tmp/uploads"
-    : path.join(__dirname, "uploads");
-app.use("/uploads", express.static(uploadsPath));
+// Legacy local uploads (old records may still reference /uploads/...)
+if (process.env.SERVE_LEGACY_UPLOADS === "true") {
+  const uploadsPath =
+    process.env.NODE_ENV === "production"
+      ? "/tmp/uploads"
+      : path.join(__dirname, "uploads");
+  app.use("/uploads", express.static(uploadsPath));
+}
 
 app.use(express.static(path.join(__dirname, "../static")));
 

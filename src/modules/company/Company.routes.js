@@ -1,7 +1,9 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
-import upload from "../../middlewares/upload.middleware.js";
+import upload, {
+  s3UploadMiddleware,
+} from "../../middlewares/upload.middleware.js";
 import {
   getAllCompanies,
   getMyCompany,
@@ -25,6 +27,7 @@ router.post(
   verifyToken,
   verifyRole("admin"),
   upload.single("logo"),
+  s3UploadMiddleware("logos"),
   createCompany,
 );
 

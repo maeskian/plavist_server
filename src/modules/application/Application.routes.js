@@ -1,7 +1,9 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
-import upload from "../../middlewares/upload.middleware.js";
+import upload, {
+  s3UploadMiddleware,
+} from "../../middlewares/upload.middleware.js";
 import { requireTalentPoolReady } from "../../middlewares/candidateGates.middleware.js";
 import {
   trackApplicationView,
@@ -30,6 +32,7 @@ router.post(
   verifyRole("candidate"),
   requireTalentPoolReady,
   upload.single("resume"),
+  s3UploadMiddleware("applications"),
   applyToJob,
 );
 

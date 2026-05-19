@@ -119,9 +119,7 @@ const createCompany = async (req, res) => {
       if (instagram) socialMediaObj.instagram = instagram;
     }
 
-    const logo = req.file
-      ? `/uploads/${req.file.filename}`
-      : req.body.logo || "";
+    const logo = req.file?.location || req.file?.path || req.body.logo || "";
 
     const newCompany = await Company.create({
       name,

@@ -212,7 +212,8 @@ const updateEducation = async (req, res) => {
 const updateResume = async (req, res) => {
   try {
     const userId = req.user.id;
-    const resumeUrl = req.file?.path || req.body.resumeUrl;
+    const resumeUrl =
+      req.file?.location || req.file?.path || req.body.resumeUrl;
 
     if (!resumeUrl)
       return sendValidationRes(res, null, "Resume file or URL is required");
