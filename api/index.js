@@ -14,6 +14,16 @@ async function ensureDbConnected() {
 }
 
 export default async function handler(req, res) {
-  await ensureDbConnected();
-  return app(req, res);
+  try {
+    await ensureDbConnected();
+    return app(req, res);
+  } catch (error) {
+    console.error("[Vercel handler] DB bootstrap failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Database connection failed on server",
+      error: error?.message || "Unknown database error",
+      data: null,
+    });
+  }
 }
