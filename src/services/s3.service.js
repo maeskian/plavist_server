@@ -3,15 +3,14 @@ import {
   PutObjectCommand,
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
+import { getS3Config } from "../config/s3.config.js";
 
 let s3Client = null;
 
 function getS3Client() {
   if (s3Client) return s3Client;
 
-  const region = process.env.AWS_REGION;
-  const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
+  const { region, accessKeyId, secretAccessKey } = getS3Config();
 
   if (!region || !accessKeyId || !secretAccessKey) {
     throw new Error(
@@ -28,9 +27,11 @@ function getS3Client() {
 }
 
 export function getS3Bucket() {
-  const bucket = process.env.AWS_S3_BUCKET;
+  const { bucket } = getS3Config();
   if (!bucket) {
-    throw new Error("AWS_S3_BUCKET is not set.");
+    throw new Error(
+      "S3 bucket is not set. Use AWS_S3_BUCKET or AWS_BUCKET_NAME.",
+    );
   }
   return bucket;
 }
@@ -50,10 +51,10 @@ export function buildS3Key(folder, originalName) {
 /** Public URL for an object (virtual-hosted style). */
 export function getPublicObjectUrl(key) {
   const bucket = getS3Bucket();
-  const region = process.env.AWS_REGION;
+  const { region, publicUrl } = getS3Config();
 
-  if (process.env.AWS_S3_PUBLIC_URL) {
-    return `${process.env.AWS_S3_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
+  if (publicUrl) {
+    return `${publicUrl.replace(/\/$/, "")}/${key}`;
   }
 
   return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
@@ -72,18 +73,16 @@ export function parseS3KeyFromUrl(urlOrKey) {
     const bucket = getS3Bucket();
     const host = url.hostname;
 
-    // https://bucket.s3.region.amazonaws.com/key
     if (host.startsWith(`${bucket}.s3.`)) {
       return decodeURIComponent(url.pathname.replace(/^\//, ""));
     }
 
-    // https://s3.region.amazonaws.com/bucket/key
     if (host.startsWith("s3.") && url.pathname.startsWith(`/${bucket}/`)) {
       return decodeURIComponent(url.pathname.slice(bucket.length + 2));
     }
 
-    // Custom CDN base in AWS_S3_PUBLIC_URL
-    const publicBase = process.env.AWS_S3_PUBLIC_URL?.replace(/\/$/, "");
+    const { publicUrl } = getS3Config();
+    const publicBase = publicUrl?.replace(/\/$/, "");
     if (publicBase && value.startsWith(publicBase)) {
       return decodeURIComponent(value.slice(publicBase.length + 1));
     }
@@ -141,11 +140,4 @@ export async function getObjectBufferFromS3(keyOrUrl) {
   return Buffer.concat(chunks);
 }
 
-export function isS3Configured() {
-  return Boolean(
-    process.env.AWS_S3_BUCKET &&
-      process.env.AWS_REGION &&
-      process.env.AWS_ACCESS_KEY_ID &&
-      process.env.AWS_SECRET_ACCESS_KEY,
-  );
-}
+export { isS3Configured } from "../config/s3.config.js";

@@ -54,6 +54,11 @@ app.get("/", (req, res) => {
   res.send("Hello from plavist server");
 });
 
+app.get("/api/health/storage", async (req, res) => {
+  const { getS3ConfigStatus } = await import("./config/s3.config.js");
+  res.json({ success: true, data: getS3ConfigStatus() });
+});
+
 app.use("/api", appRoutes);
 
 // Legacy local uploads (old records may still reference /uploads/...)

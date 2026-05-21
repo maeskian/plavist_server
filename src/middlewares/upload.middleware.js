@@ -1,9 +1,6 @@
 import multer from "multer";
-import {
-  buildS3Key,
-  uploadBufferToS3,
-  isS3Configured,
-} from "../services/s3.service.js";
+import { isS3Configured, getS3ConfigStatus } from "../config/s3.config.js";
+import { buildS3Key, uploadBufferToS3 } from "../services/s3.service.js";
 
 const MAX_FILE_SIZE_MB = Number(process.env.UPLOAD_MAX_FILE_SIZE_MB || 10);
 
@@ -21,10 +18,13 @@ export function s3UploadMiddleware(folder) {
     if (!req.file) return next();
 
     if (!isS3Configured()) {
+      const status = getS3ConfigStatus();
+      console.error("[s3UploadMiddleware] Missing S3 env:", status);
       return res.status(500).json({
         success: false,
         message:
-          "File storage is not configured. Set AWS_S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY.",
+          "File storage is not configured. Set AWS_S3_BUCKET (or AWS_BUCKET_NAME), AWS_REGION, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY on the server deployment.",
+        data: { storage: status },
       });
     }
 
