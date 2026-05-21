@@ -1,6 +1,33 @@
 import Groq from "groq-sdk";
+import {
+  parseInterviewState,
+  resolveInterviewAction,
+  isDuplicateQuestion,
+  detectSkipRequest,
+} from "../utils/interviewState.utils.js";
+import {
+  pickQuestionFromBank,
+  getClosingMessage,
+  getSkipAcknowledgment,
+} from "../config/interviewQuestionBank.js";
 
-const getGroq = () => new Groq();
+const getGroq = () => new Groq({ apiKey: process.env.GROQ_API_KEY });
+
+const INTERVIEW_MODEL =
+  process.env.GROQ_INTERVIEW_MODEL || "llama-3.3-70b-versatile";
+const FALLBACK_MODEL = "llama-3.1-8b-instant";
+
+async function groqChat(params, model = INTERVIEW_MODEL) {
+  try {
+    return await getGroq().chat.completions.create({ ...params, model });
+  } catch (err) {
+    if (model === FALLBACK_MODEL) throw err;
+    console.warn(
+      `[Interview AI] ${model} failed (${err.message}), falling back to ${FALLBACK_MODEL}`,
+    );
+    return getGroq().chat.completions.create({ ...params, model: FALLBACK_MODEL });
+  }
+}
 
 function safeJsonParse(raw) {
   try {
@@ -42,15 +69,14 @@ function safeJsonParse(raw) {
   }
 }
 
-/** Strip internal scoring language from text the candidate will hear. */
 function sanitizeSpokenContent(text) {
   let content = String(text || "").trim();
   const scorePatterns = [
     /\b(relevance|depth|clarity|overall)\s*(score)?\s*[:=]?\s*\d+(\s*\/\s*10)?/gi,
     /\bscored\s+\d+/gi,
     /\byour\s+(last\s+)?answer\s+(scored|received|got)\b/gi,
-    /\blet'?s\s+move\s+on\s+to\s+the\s+next\s+question\b(?!\s*[:.]\s*.+\?)/gi,
-    /\bi\s+would\s+have\s+liked\s+to\s+see\s+more\b/gi,
+    /\bit\s+seems\s+like\s+you'?re\s+struggling\b/gi,
+    /\byou'?re\s+having\s+trouble\s+articulating\b/gi,
     /\bunfortunately\b/gi,
   ];
   for (const pattern of scorePatterns) {
@@ -59,90 +85,203 @@ function sanitizeSpokenContent(text) {
   return content.replace(/\s{2,}/g, " ").trim();
 }
 
-const SPOKEN_RULES = `
-SPOKEN MESSAGE RULES (critical — the candidate only hears "content"):
-- Speak naturally as a friendly human interviewer. Never mention scores, relevance, depth, clarity, or ratings.
-- Never lecture, reject, or say the candidate failed an answer.
-- For "followup": ask exactly ONE short clarifying question (must end with "?").
-- For "next_question": one brief acknowledgment (max 1 sentence), then ask ONE clear new interview question (must end with "?").
-- For "end": thank the candidate warmly and say the interview is complete. Do NOT ask another question.
-- NEVER say "let's move on to the next question" without immediately asking that question in the same message.
-`;
+const interviewTypeLabel = (interviewType) => {
+  if (interviewType === "general") return "general behavioral interview";
+  if (interviewType === "skill_based") return "skills and experience interview";
+  return "job-specific interview";
+};
+
+/**
+ * Evaluate the candidate's last answer only (scores + brief note). No flow decisions here.
+ */
+const evaluateCandidateAnswer = async ({
+  lastQuestion,
+  candidateAnswer,
+  interviewType,
+}) => {
+  const prompt = `You are scoring a spoken interview answer. Return ONLY JSON.
+
+Interview type: ${interviewTypeLabel(interviewType)}
+Question asked: ${lastQuestion}
+Candidate answer: ${candidateAnswer}
+
+Score 0-10 for:
+- relevance: does it address the question?
+- depth: specific examples and detail (0 if gibberish/greeting only/profane with no substance)
+- clarity: understandable structure
+- overall: holistic quality
+
+If the answer is only a greeting, nonsense, or asks to skip, overall must be <= 3.
+
+JSON only:
+{"relevance":number,"depth":number,"clarity":number,"overall":number}`;
+
+  try {
+    const response = await groqChat({
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: "Return only valid JSON with four numeric fields.",
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 120,
+    });
+
+    const raw = response.choices[0].message.content
+      .replace(/```json\n?/g, "")
+      .replace(/```\n?/g, "")
+      .trim();
+    const data = safeJsonParse(raw);
+    return {
+      relevance: Math.min(10, Math.max(0, Number(data.relevance) || 5)),
+      depth: Math.min(10, Math.max(0, Number(data.depth) || 5)),
+      clarity: Math.min(10, Math.max(0, Number(data.clarity) || 5)),
+      overall: Math.min(10, Math.max(0, Number(data.overall) || 5)),
+    };
+  } catch (err) {
+    console.error("[evaluateCandidateAnswer]", err.message);
+    const low = detectSkipRequest(candidateAnswer) ? 3 : 5;
+    return {
+      relevance: low,
+      depth: low,
+      clarity: low,
+      overall: low,
+    };
+  }
+};
+
+/**
+ * Polish a scripted line into natural speech (optional LLM pass).
+ */
+const polishSpokenLine = async ({
+  draft,
+  action,
+  candidateName,
+  behaviour,
+}) => {
+  if (!draft || action === "end") {
+    return sanitizeSpokenContent(draft);
+  }
+
+  const prompt = `Rewrite this interviewer line to sound warm, human, and professional.
+Candidate name: ${candidateName}
+Tone: ${behaviour}
+Rules:
+- Keep the SAME meaning and the SAME question (do not change topics).
+- One short acknowledgment if needed, then the question.
+- Must end with "?" if this is a question.
+- Never mention scores or say the candidate is struggling.
+- Max 2 sentences.
+
+Draft:
+${draft}
+
+Return ONLY JSON: {"content":"..."}`;
+
+  try {
+    const response = await groqChat({
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "JSON only." },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.4,
+      max_tokens: 200,
+    });
+    const raw = response.choices[0].message.content.trim();
+    const data = safeJsonParse(raw);
+    return sanitizeSpokenContent(data.content || draft);
+  } catch {
+    return sanitizeSpokenContent(draft);
+  }
+};
+
+/**
+ * Build follow-up question on current topic only.
+ */
+const buildFollowUpQuestion = async ({
+  currentQuestion,
+  candidateAnswer,
+  candidateName,
+  behaviour,
+  followUpNumber,
+}) => {
+  const prompt = `You are a friendly interviewer. The candidate gave a weak or incomplete answer.
+
+Current question: ${currentQuestion}
+Their answer: ${candidateAnswer}
+Follow-up number: ${followUpNumber} (max 1 — be concise)
+
+Write ONE short clarifying follow-up question on the SAME topic.
+- Do NOT repeat the exact same wording as the current question.
+- Do NOT ask about a different topic.
+- Be encouraging, not judgmental.
+- End with "?"
+
+Return ONLY JSON: {"content":"..."}`;
+
+  try {
+    const response = await groqChat({
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "JSON only. One follow-up question." },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.5,
+      max_tokens: 150,
+    });
+    const data = safeJsonParse(response.choices[0].message.content.trim());
+    let content = sanitizeSpokenContent(data.content || "");
+    if (!content.includes("?")) {
+      content =
+        "Could you share a bit more detail or a specific example related to that?";
+    }
+    return content;
+  } catch {
+    return "Could you add a specific example to help me understand your approach better?";
+  }
+};
 
 export const generateInterviewGreeting = async ({
   jobTitle,
-  jobDescription,
-  experienceLevel,
-  skills,
   candidateName,
   companyName,
   settings,
   interviewType = "job_specific",
+  skills = [],
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
-  const difficulty = settings?.difficulty || "mixed";
   const behaviour = settings?.behaviour || "professional and encouraging";
-  const customPrompt = settings?.customPrompt || "";
+  const typeLabel = interviewTypeLabel(interviewType);
 
-  const isGeneral = interviewType === "general" || !jobTitle;
-
-  const contextBlock = isGeneral
-    ? `INTERVIEW TYPE: GENERAL SKILLS & BEHAVIORAL ASSESSMENT
-Evaluate problem-solving, communication, teamwork, and professional judgment.
-Candidate skills/background: ${Array.isArray(skills) ? skills.join(", ") : "general professional experience"}.`
-    : `JOB DETAILS:
-- Title: ${jobTitle}
-- Description: ${jobDescription}
-- Experience Level: ${experienceLevel}
-- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}`;
-
-  const prompt = `You are an AI interviewer for ${companyName || "Plavist"}.
-Behaviour: ${behaviour}.
-${customPrompt ? `Hiring team notes: ${customPrompt}` : ""}
-${SPOKEN_RULES}
-
-${contextBlock}
-
-CANDIDATE: ${candidateName}
-
-TASK:
-1. Greet the candidate by name and introduce yourself briefly as their AI interviewer.
-2. Say this interview has about ${maxQuestions} questions (${difficulty} difficulty).
-3. Ask QUESTION 1 immediately in the same message. The question must be specific and end with "?".
-
-Return ONLY valid JSON:
-{
-  "content": "greeting + first interview question ending with ?",
-  "questionNumber": 1,
-  "totalPlanned": ${maxQuestions},
-  "difficulty": "easy" | "medium" | "hard"
-}`;
-
-  const response = await getGroq().chat.completions.create({
-    model: "llama-3.1-8b-instant",
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are a JSON-only API. Return ONLY valid JSON. No markdown.",
-      },
-      { role: "user", content: prompt },
-    ],
-    temperature: 0.5,
+  const firstQuestion = pickQuestionFromBank({
+    interviewType,
+    questionIndex: 0,
+    askedQuestionTexts: [],
+    candidateName,
+    skills,
   });
 
-  const raw = response.choices[0].message.content
-    .replace(/```json\n?/g, "")
-    .replace(/```\n?/g, "")
-    .trim();
-  const data = safeJsonParse(raw);
-  data.content = sanitizeSpokenContent(data.content);
-  if (!data.content.includes("?")) {
-    data.content +=
-      " To start, can you tell me about a recent challenge you solved at work or in a project?";
-  }
-  return data;
+  const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
+
+  const content = await polishSpokenLine({
+    draft,
+    action: "next_question",
+    candidateName,
+    behaviour,
+  });
+
+  return {
+    content: content.includes("?")
+      ? content
+      : `${content} ${firstQuestion}`,
+    questionNumber: 1,
+    totalPlanned: maxQuestions,
+    difficulty: "medium",
+  };
 };
 
 export const generateNextInterviewMessage = async ({
@@ -158,179 +297,125 @@ export const generateNextInterviewMessage = async ({
   interviewType = "job_specific",
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
-  const difficulty = settings?.difficulty || "mixed";
   const behaviour = settings?.behaviour || "professional and encouraging";
   const followUpEnabled = settings?.followUpEnabled !== false;
   const maxFollowUps = settings?.maxFollowUps ?? 1;
-  const customPrompt = settings?.customPrompt || "";
 
-  const isGeneral = interviewType === "general" || !jobTitle;
+  const state = parseInterviewState(messages);
+  const mainQuestionsAsked = state.mainQuestionCount || questionsAsked || 1;
 
-  // Force end when all planned questions have been asked
-  if (questionsAsked >= maxQuestions) {
-    return {
-      content:
-        "Thank you for your thoughtful answers today. That completes our interview — we appreciate your time and will be in touch with next steps soon.",
-      action: "end",
-      evaluation: { relevance: 7, depth: 7, clarity: 7, overall: 7 },
-      questionNumber: questionsAsked,
-      difficulty: "medium",
+  const decision = resolveInterviewAction({
+    state,
+    mainQuestionsAsked,
+    maxQuestions,
+    followUpEnabled,
+    maxFollowUps,
+    messages,
+  });
+
+  let action = decision.action;
+  let evaluation = await evaluateCandidateAnswer({
+    lastQuestion: state.lastMainQuestionText,
+    candidateAnswer: state.lastCandidateText,
+    interviewType,
+  });
+
+  if (state.wantsSkip) {
+    evaluation = {
+      relevance: 3,
+      depth: 2,
+      clarity: 4,
+      overall: 3,
     };
   }
 
-  const transcript = messages
-    .map(
-      (m) => `${m.role === "ai" ? "Interviewer" : "Candidate"}: ${m.content}`,
-    )
-    .join("\n\n");
+  let content = "";
+  let questionNumber = mainQuestionsAsked;
 
-  const contextBlock = isGeneral
-    ? `INTERVIEW TYPE: GENERAL SKILLS ASSESSMENT (behavioral / problem-solving, not job-specific coding).
-Candidate background: ${Array.isArray(skills) ? skills.join(", ") : "professional experience"}`
-    : `JOB DETAILS:
-- Title: ${jobTitle}
-- Description: ${jobDescription}
-- Experience Level: ${experienceLevel}
-- Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}`;
-
-  const remainingQuestions = maxQuestions - questionsAsked;
-  const mustEndNext = questionsAsked >= maxQuestions - 1;
-
-  const prompt = `You are an AI interviewer for ${companyName || "Plavist"}.
-Behaviour: ${behaviour}.
-${customPrompt ? `Hiring team notes: ${customPrompt}` : ""}
-${SPOKEN_RULES}
-
-${contextBlock}
-
-Candidate: ${candidateName}
-Questions already asked (full questions, not follow-ups): ${questionsAsked} of ${maxQuestions}
-Remaining new questions: ${remainingQuestions}
-Follow-ups allowed per question: ${followUpEnabled ? maxFollowUps : 0}
-Difficulty: ${difficulty}
-${mustEndNext ? "IMPORTANT: This is the LAST question round. After the candidate answers, you must use action 'end'." : ""}
-
-CONVERSATION:
-${transcript}
-
-INTERNAL STEPS (evaluation is internal only — never say scores aloud):
-1. Silently rate the candidate's LAST answer (relevance, depth, clarity 0-10).
-2. Choose action:
-   - "followup" ONLY if the last answer is too vague AND follow-ups remain for this question
-   - "next_question" if the answer is acceptable OR follow-ups are exhausted AND more questions remain (${questionsAsked} < ${maxQuestions})
-   - "end" if ${questionsAsked} >= ${maxQuestions} OR this was the final question (${mustEndNext})
-
-Return ONLY JSON with ALL fields:
-{
-  "content": "what you say aloud — MUST include a clear question ending with ? unless action is end",
-  "action": "next_question" | "followup" | "end",
-  "evaluation": {
-    "relevance": number,
-    "depth": number,
-    "clarity": number,
-    "overall": number
-  },
-  "questionNumber": number,
-  "difficulty": "easy" | "medium" | "hard"
-}`;
-
-  try {
-    const response = await getGroq().chat.completions.create({
-      model: "llama-3.1-8b-instant",
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a strict JSON-only API. Return ONLY one valid JSON object. No markdown.",
-        },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.45,
+  if (action === "followup") {
+    content = await buildFollowUpQuestion({
+      currentQuestion: state.lastMainQuestionText,
+      candidateAnswer: state.lastCandidateText,
+      candidateName,
+      behaviour,
+      followUpNumber: state.followUpsOnCurrent + 1,
     });
 
-    const raw = response.choices[0].message.content
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
-      .trim();
-
-    let data = safeJsonParse(raw);
-
-    if (!data || typeof data !== "object")
-      throw new Error("Invalid LLM response shape");
-
-    data.content = sanitizeSpokenContent(
-      data.content ||
-        "Thank you for sharing that. Could you elaborate with a specific example?",
-    );
-
-    if (!["next_question", "followup", "end"].includes(data.action)) {
-      data.action = mustEndNext || questionsAsked >= maxQuestions
-        ? "end"
-        : "next_question";
+    if (isDuplicateQuestion(content, state.allAiSpoken)) {
+      action = mainQuestionsAsked >= maxQuestions - 1 ? "end" : "next_question";
+      content = "";
+    } else {
+      questionNumber = mainQuestionsAsked;
     }
-
-    // Server-side guardrails
-    if (questionsAsked >= maxQuestions) {
-      data.action = "end";
-    } else if (mustEndNext && data.action === "next_question") {
-      data.action = "end";
-    }
-
-    if (data.action !== "end" && !data.content.includes("?")) {
-      const fallbacks = isGeneral
-        ? [
-            "Can you walk me through a specific situation where you had to solve a difficult problem?",
-            "How do you typically handle disagreements with teammates on a project?",
-            "Tell me about a time you had to learn something new quickly for work.",
-          ]
-        : [
-            "Can you describe a project where you used the skills required for this role?",
-            "What was the most challenging technical decision you made recently?",
-          ];
-      const pick = fallbacks[questionsAsked % fallbacks.length];
-      data.content = `${data.content} ${pick}`.trim();
-    }
-
-    if (data.action === "end") {
-      data.content =
-        data.content ||
-        "Thank you for completing this interview. We appreciate your time and will follow up with next steps.";
-    }
-
-    data.questionNumber = Number(data.questionNumber) || questionsAsked + 1;
-    data.evaluation = data.evaluation || {};
-    data.evaluation.relevance = Number(data.evaluation.relevance) || 6;
-    data.evaluation.depth = Number(data.evaluation.depth) || 6;
-    data.evaluation.clarity = Number(data.evaluation.clarity) || 7;
-    data.evaluation.overall = Number(data.evaluation.overall) || 6;
-    data.difficulty = ["easy", "medium", "hard"].includes(data.difficulty)
-      ? data.difficulty
-      : "medium";
-
-    return data;
-  } catch (error) {
-    console.error(
-      "[generateNextInterviewMessage] LLM/parse failed — using safe fallback:",
-      error.message,
-    );
-
-    const fallbackAction =
-      questionsAsked >= maxQuestions - 1 ? "end" : "next_question";
-    const fallbackQuestion =
-      "Could you share one specific example from your experience that shows how you approach challenges?";
-
-    return {
-      content:
-        fallbackAction === "end"
-          ? "Thank you for your answers today. That completes our interview."
-          : `Thanks for sharing that. ${fallbackQuestion}`,
-      action: fallbackAction,
-      evaluation: { relevance: 5, depth: 5, clarity: 6, overall: 5 },
-      questionNumber: questionsAsked + 1,
-      difficulty: "medium",
-    };
   }
+
+  if (action === "end") {
+    content = getClosingMessage(candidateName);
+    questionNumber = mainQuestionsAsked;
+  } else if (action === "next_question") {
+    const nextIndex = mainQuestionsAsked;
+    const bankQuestion = pickQuestionFromBank({
+      interviewType,
+      questionIndex: nextIndex,
+      askedQuestionTexts: state.askedQuestionTexts,
+      candidateName,
+      skills: Array.isArray(skills) ? skills : [],
+    });
+
+    if (state.wantsSkip) {
+      const ack = getSkipAcknowledgment("next_question", bankQuestion);
+      content = ack || bankQuestion;
+    } else {
+      const ackPhrases = [
+        "Thanks for sharing that.",
+        "I appreciate your answer.",
+        "Got it, thank you.",
+      ];
+      const ack = ackPhrases[nextIndex % ackPhrases.length];
+      content = `${ack} ${bankQuestion}`;
+    }
+
+    content = await polishSpokenLine({
+      draft: content,
+      action: "next_question",
+      candidateName,
+      behaviour,
+    });
+
+    if (isDuplicateQuestion(content, state.allAiSpoken)) {
+      const fallback = pickQuestionFromBank({
+        interviewType,
+        questionIndex: nextIndex + 1,
+        askedQuestionTexts: [...state.askedQuestionTexts, content],
+        candidateName,
+        skills,
+      });
+      content = state.wantsSkip
+        ? getSkipAcknowledgment("next_question", fallback) || fallback
+        : `Thanks. ${fallback}`;
+    }
+
+    questionNumber = mainQuestionsAsked + 1;
+  }
+
+  content = sanitizeSpokenContent(content);
+  if (action === "end") {
+    content = content.replace(/\?+\s*$/, "").trim();
+    if (!content.toLowerCase().includes("complete")) {
+      content = getClosingMessage(candidateName);
+    }
+  } else if (!content.includes("?")) {
+    content += " Could you tell me more about that?";
+  }
+
+  return {
+    content,
+    action,
+    evaluation,
+    questionNumber,
+    difficulty: "medium",
+    decisionReason: decision.reason,
+  };
 };
 
 export const generateConversationAnalysis = async ({
@@ -389,8 +474,7 @@ Return ONLY valid JSON:
   "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no"
 }`;
 
-  const response = await getGroq().chat.completions.create({
-    model: "llama-3.1-8b-instant",
+  const response = await groqChat({
     response_format: { type: "json_object" },
     messages: [
       {
@@ -400,6 +484,7 @@ Return ONLY valid JSON:
       },
       { role: "user", content: prompt },
     ],
+    temperature: 0.3,
   });
 
   const raw = response.choices[0].message.content

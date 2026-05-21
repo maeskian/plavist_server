@@ -22,6 +22,7 @@ import {
   generateInterviewGreeting,
   generateNextInterviewMessage,
 } from "../../services/AiInterviewConversation.js";
+import { parseInterviewState } from "../../utils/interviewState.utils.js";
 import Candidate from "../../models/Candidate.js";
 import User from "../../models/User.js";
 import { createSkillInterviewForCandidate } from "../../services/createSkillInterview.service.js";
@@ -686,6 +687,18 @@ const handleInterviewConversation = async (req, res) => {
 
     const interviewType = existingInterview.interviewType || "job_specific";
     const isGeneral = interviewType === "general";
+    const isSkillBased = interviewType === "skill_based";
+
+    const loadCandidateSkills = async () => {
+      const candidate = await Candidate.findById(
+        existingInterview.candidateId,
+      ).select("skills");
+      return (
+        candidate?.skills ||
+        existingInterview.metadata?.skillsCovered ||
+        []
+      );
+    };
 
     // ─────────────────────────────────────────────────────────────────────────
     // 1. FIRST MESSAGE → Start the interview
@@ -703,13 +716,9 @@ const handleInterviewConversation = async (req, res) => {
         aiSettings?.interview,
       );
 
-      // For general interviews we pull candidate skills instead of job skills
       let skillsForPrompt = [];
-      if (isGeneral) {
-        const candidate = await Candidate.findById(
-          existingInterview.candidateId,
-        ).select("skills");
-        skillsForPrompt = candidate?.skills || [];
+      if (isGeneral || isSkillBased) {
+        skillsForPrompt = await loadCandidateSkills();
       } else {
         skillsForPrompt = existingInterview.jobId?.skills || [];
       }
@@ -827,18 +836,17 @@ const handleInterviewConversation = async (req, res) => {
       aiSettings?.interview,
     );
 
-    // Prepare skills context (same logic as start)
     let skillsForPrompt = [];
-    if (isGeneral) {
-      const candidate = await Candidate.findById(
-        existingInterview.candidateId,
-      ).select("skills");
-      skillsForPrompt = candidate?.skills || [];
+    if (isGeneral || isSkillBased) {
+      skillsForPrompt = await loadCandidateSkills();
     } else {
       skillsForPrompt = existingInterview.jobId?.skills || [];
     }
 
-    // Call the hardened AI function
+    const convState = parseInterviewState(conversationAfterAnswer.messages);
+    const mainQuestionsAsked =
+      convState.mainQuestionCount || existingInterview.questionsAsked || 1;
+
     const aiResponse = await generateNextInterviewMessage({
       jobTitle: existingInterview.jobId?.title || null,
       jobDescription: existingInterview.jobId?.description || null,
@@ -847,30 +855,30 @@ const handleInterviewConversation = async (req, res) => {
       candidateName: existingInterview.candidateName,
       companyName: existingInterview.companyId?.name || "Plavist",
       messages: conversationAfterAnswer.messages,
-      questionsAsked: existingInterview.questionsAsked,
+      questionsAsked: mainQuestionsAsked,
       settings: interviewSettings,
       interviewType,
     });
 
-    // Safe question number (prevents Qundefined)
-    const nextQuestionNumber =
-      aiResponse.questionNumber || existingInterview.questionsAsked + 1;
-
-    // Only increment when we actually move to a new question
     if (aiResponse.action === "next_question") {
-      existingInterview.questionsAsked = nextQuestionNumber;
+      existingInterview.questionsAsked = aiResponse.questionNumber;
       await existingInterview.save();
     }
 
-    // UI counter: follow-ups stay on the same question number
     const displayQuestionNumber =
       aiResponse.action === "followup"
-        ? existingInterview.questionsAsked
+        ? mainQuestionsAsked
         : aiResponse.action === "next_question"
-          ? nextQuestionNumber
-          : existingInterview.questionsAsked;
+          ? aiResponse.questionNumber
+          : mainQuestionsAsked;
 
-    // Save the AI's reply (ALWAYS has content because of hardening in service)
+    const messageType =
+      aiResponse.action === "followup"
+        ? "followup"
+        : aiResponse.action === "end"
+          ? "feedback"
+          : "question";
+
     const updatedConversation = await InterviewConversation.findOneAndUpdate(
       { interviewId: existingInterview._id.toString() },
       {
@@ -878,11 +886,13 @@ const handleInterviewConversation = async (req, res) => {
           messages: {
             role: "ai",
             content: aiResponse.content,
-            type: aiResponse.action === "followup" ? "followup" : "question",
+            type: messageType,
             evaluation: aiResponse.evaluation || null,
             decision: {
               action: aiResponse.action,
-              reasoning: `Q${nextQuestionNumber} — ${aiResponse.action}`,
+              reasoning:
+                aiResponse.decisionReason ||
+                `Q${displayQuestionNumber} — ${aiResponse.action}`,
             },
           },
         },
