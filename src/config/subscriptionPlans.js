@@ -5,23 +5,45 @@
 export const RECRUITER_PLANS = {
   starter: {
     id: "starter",
-    name: "Starter",
-    description: "Try Plavist with one active role",
+    name: "Free",
+    description: "Get started with up to 2 active job postings",
     priceInr: 0,
     pricePaise: 0,
     billingPeriodDays: 30,
     limits: {
-      activeJobs: 1,
-      applicationsPerMonth: 20,
+      activeJobs: 2,
+      applicationsPerMonth: 10000,
       aiJobInterviews: false,
       talentPoolJobAlerts: false,
       aiJobCreation: true,
     },
     features: [
-      "1 active job posting",
-      "Up to 20 applications / month",
+      "Up to 2 active job postings",
+      "Unlimited application views",
       "Candidate talent pool browsing",
-      "Basic application list",
+      "AI job creation",
+    ],
+  },
+  premium: {
+    id: "premium",
+    name: "Premium",
+    description: "Unlimited hiring for growing teams",
+    priceInr: 1400,
+    pricePaise: 140000,
+    billingPeriodDays: 30,
+    limits: {
+      activeJobs: 999,
+      applicationsPerMonth: 10000,
+      aiJobInterviews: true,
+      talentPoolJobAlerts: true,
+      aiJobCreation: true,
+    },
+    features: [
+      "Unlimited active job postings",
+      "Unlimited application views",
+      "AI resume scoring & shortlist",
+      "Job-specific AI interviews",
+      "Talent pool email alerts on publish",
     ],
   },
   growth: {
@@ -91,4 +113,4 @@ export const CANDIDATE_PAYMENTS = {
 export const getRecruiterPlan = (planId) =>
   RECRUITER_PLANS[planId] || RECRUITER_PLANS.starter;
 
-export const PAID_RECRUITER_PLAN_IDS = ["growth", "scale"];
+export const PAID_RECRUITER_PLAN_IDS = ["premium", "growth", "scale"];

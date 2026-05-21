@@ -44,7 +44,7 @@ const jobsSchema = new Schema(
     },
     applicationDeadline: {
       type: Date,
-      required: true,
+      required: false,
     },
     status: {
       type: String,
@@ -58,15 +58,20 @@ const jobsSchema = new Schema(
     location: locationSchema,
     salary: {
       type: Number,
-      required: true,
+      default: null,
+    },
+    currency: {
+      type: String,
+      enum: ["INR", "USD", "EUR", "GBP"],
+      default: "INR",
     },
     disclosed: {
       type: Boolean,
-      required: true,
+      default: true,
     },
     equity: {
       type: Number,
-      required: true,
+      default: 0,
     },
     totalApplicants: {
       type: Number,

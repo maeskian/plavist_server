@@ -6,8 +6,18 @@ import {
 
 const getSkills = async (req, res) => {
   try {
-    const skillDocs = await Skill.find({}).sort({ name: 1 }).lean();
-    const skills = skillDocs.map((s) => s.name);
+    const { search, limit } = req.query;
+    const filter = {};
+    if (search && String(search).trim()) {
+      filter.name = { $regex: String(search).trim(), $options: "i" };
+    }
+
+    const max = Math.min(parseInt(limit, 10) || 500, 500);
+    const skillDocs = await Skill.find(filter)
+      .sort({ name: 1 })
+      .limit(max)
+      .lean();
+    const skills = skillDocs.map((s) => s.name.toLowerCase());
 
     return sendSuccessRes(res, 200, "Skills fetched successfully", { skills });
   } catch (error) {

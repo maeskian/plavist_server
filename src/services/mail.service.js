@@ -223,7 +223,7 @@ export const sendOtpEmail = async (
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">🔐 Email Verification</h1>
+            <h1 style="${emailStyles.heading}">Email Verification</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">
               ${isRecruiter ? "Welcome to Plavist - Recruiter" : "Welcome to Plavist"}
             </p>
@@ -300,7 +300,7 @@ export const sendInterviewInviteEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">🎉 You're Shortlisted!</h1>
+            <h1 style="${emailStyles.heading}">You're Shortlisted!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Next step: AI-Powered Interview</p>
           </div>
           
@@ -354,7 +354,7 @@ export const sendInterviewInviteEmail = async ({
           </div>
           
           <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Good luck! We can't wait to hear from you. 💪</p>
+            <p style="margin: 0; color: #ccc;">Good luck! We can't wait to hear from you.</p>
             <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • AI-Powered Recruitment Platform</p>
           </div>
         </div>
@@ -379,7 +379,7 @@ export const sendGeneralInterviewInviteEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome to Plavist! 👋</h1>
+            <h1 style="${emailStyles.heading}">Welcome to Plavist!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Complete 1 interview → Get matched with 100+ jobs</p>
           </div>
           
@@ -447,7 +447,7 @@ export const sendInterviewCompleteEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">✅ Interview Completed!</h1>
+            <h1 style="${emailStyles.heading}">Interview Completed!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Thank you for your time</p>
           </div>
           
@@ -565,7 +565,7 @@ export const sendAnalysisReadyEmail = async ({
                   Great news! The AI analysis for the interview on <strong>${jobTitle}</strong> is complete and ready for your review. Get detailed insights on candidate performance, communication skills, and cultural fit.
                 </p>`
                 : `<p style="${emailStyles.paragraph}">
-                  Your AI interview analysis is complete! 🎓 We've analyzed your communication, technical knowledge, and soft skills. See your detailed performance breakdown and get personalized coaching recommendations.
+                  Your AI interview analysis is complete! We've analyzed your communication, technical knowledge, and soft skills. See your detailed performance breakdown and get personalized coaching recommendations.
                 </p>`
             }
             
@@ -648,7 +648,7 @@ export const sendCandidateWelcomeEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome to Plavist! 🚀</h1>
+            <h1 style="${emailStyles.heading}">Welcome to Plavist!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Your AI-powered career companion</p>
           </div>
           
@@ -721,7 +721,7 @@ export const sendRecruiterWelcomeEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome! 🎯</h1>
+            <h1 style="${emailStyles.heading}">Welcome!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">AI-powered hiring made simple</p>
           </div>
           
@@ -798,7 +798,7 @@ export const sendRecruiterWelcomeEmail = async ({
             
             <div style="margin-top: 20px; padding: 16px; background: ${BRAND.success}10; border-left: 4px solid ${BRAND.success}; border-radius: 4px;">
               <p style="margin: 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong>🎁 Limited Time:</strong> Get 30% off your first 3 months. Use code <span style="background: #fff; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HIRING30</span>
+                <strong> Limited Time:</strong> Get 30% off your first 3 months. Use code <span style="background: #fff; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HIRING30</span>
               </p>
             </div>
           </div>
@@ -921,7 +921,7 @@ export const sendOfferEmail = async ({
       <div style="${emailStyles.container}">
         <div style="${emailStyles.wrapper}">
           <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">🎉 We Want You!</h1>
+            <h1 style="${emailStyles.heading}">We Want You!</h1>
             <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Official job offer inside</p>
           </div>
           
@@ -966,7 +966,7 @@ export const sendOfferEmail = async ({
           </div>
           
           <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Welcome to the team! 💪</p>
+            <p style="margin: 0; color: #ccc;">Welcome to the team!</p>
             <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Career Platform</p>
           </div>
         </div>
@@ -979,7 +979,14 @@ export const sendOfferEmail = async ({
 // FLOW EMAILS — general/skill pass-fail, job match, rejection report
 // ============================================================================
 
-const simpleEmail = async ({ to, subject, heading, body, ctaUrl, ctaLabel }) => {
+const simpleEmail = async ({
+  to,
+  subject,
+  heading,
+  body,
+  ctaUrl,
+  ctaLabel,
+}) => {
   await brevoSend({
     to,
     subject,
@@ -1006,7 +1013,11 @@ const simpleEmail = async ({ to, subject, heading, body, ctaUrl, ctaLabel }) => 
   });
 };
 
-export const sendGeneralPassEmail = async ({ to, candidateName, skillInterviewUrl }) =>
+export const sendGeneralPassEmail = async ({
+  to,
+  candidateName,
+  skillInterviewUrl,
+}) =>
   simpleEmail({
     to,
     subject: "General interview passed — skill interview unlocked",

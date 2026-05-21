@@ -15,7 +15,7 @@ const companySubscriptionSchema = new Schema(
     },
     planId: {
       type: String,
-      enum: ["starter", "growth", "scale"],
+      enum: ["starter", "premium", "growth", "scale"],
       default: "starter",
     },
     status: {

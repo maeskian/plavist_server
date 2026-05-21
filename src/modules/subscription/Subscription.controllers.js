@@ -59,7 +59,7 @@ export const createUpgradeOrder = async (req, res) => {
       return sendValidationRes(
         res,
         null,
-        "planId must be growth or scale",
+        "planId must be premium, growth, or scale",
       );
     }
 

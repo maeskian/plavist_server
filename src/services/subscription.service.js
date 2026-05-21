@@ -117,7 +117,9 @@ export const getUsageSnapshot = async (companyId) => {
     active: isSubscriptionActive(sub),
     usage: {
       activeJobs,
+      activeJobsLimit: plan.limits.activeJobs,
       applicationsThisMonth: sub.usage?.applicationsThisMonth || 0,
+      applicationsPerMonthLimit: plan.limits.applicationsPerMonth,
     },
     limits: plan.limits,
     remaining: {
