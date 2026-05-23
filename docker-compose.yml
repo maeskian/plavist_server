@@ -1,0 +1,9 @@
+services:
+  plavist-server:
+    build: .
+    container_name: plavist-server
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env

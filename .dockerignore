@@ -1,0 +1,14 @@
+node_modules
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+*.md
+uploads
+logs
+*.log
+.DS_Store
+scripts/test-*.js

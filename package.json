@@ -6,8 +6,11 @@
   "type": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
+    "test:ci": "node --check Server.js && node --check src/app.js && node --check src/config/loadEnv.js",
     "dev": "nodemon Server.js",
-    "start": "node Server.js"
+    "start": "node Server.js",
+    "lint": "eslint .",
+    "format": "prettier --write ."
   },
   "author": "Maeskian Sumicha",
   "license": "ISC",
