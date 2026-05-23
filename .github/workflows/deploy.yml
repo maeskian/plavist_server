@@ -2,9 +2,12 @@ name: Test and Deploy to EC2
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+
   pull_request:
-    branches: [main]
+    branches:
+      - main
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -12,27 +15,32 @@ concurrency:
 
 jobs:
   test:
-    name: Run tests
+    name: Run Tests
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout repository
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Setup Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: 22
           cache: npm
 
+      # 3. Install dependencies
       - name: Install dependencies
         run: npm ci
 
+      # 4. Run lint/tests
       - name: Run CI checks
         run: npm run test:ci
 
+      # 5. Email on test failure
       - name: Notify on test failure
-        if: failure() && secrets.MAIL_USERNAME != ''
+        if: failure()
         continue-on-error: true
         uses: dawidd6/action-send-mail@v3
         with:
@@ -41,52 +49,84 @@ jobs:
           secure: true
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Plavist CI failed – ${{ github.repository }}"
+          subject: "Plavist CI failed"
           to: ${{ secrets.NOTIFY_EMAIL }}
-          from: Plavist CI <${{ secrets.MAIL_USERNAME }}>
+          from: Plavist CI
           body: |
-            Workflow: ${{ github.workflow }}
+            CI checks failed.
+
+            Repository: ${{ github.repository }}
             Branch: ${{ github.ref_name }}
             Commit: ${{ github.sha }}
-            Author: ${{ github.actor }}
-            Logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Logs:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   deploy:
     name: Deploy to EC2
     needs: test
+
+    # ONLY deploy on push to main
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
     runs-on: ubuntu-latest
 
     steps:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.0
+
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+
           script: |
             set -e
+
             cd /home/ubuntu/plavist_server
+
+            echo "Pulling latest code..."
             git fetch origin main
             git reset --hard origin/main
+
+            echo "Stopping old containers..."
             docker compose down || true
+
+            echo "Building new image..."
             docker compose build --no-cache
+
+            echo "Starting containers..."
             docker compose up -d
+
+            echo "Cleaning unused Docker images..."
             docker image prune -f
 
+            echo "Deployment completed successfully."
+
       - name: Notify on deploy failure
-        if: failure() && secrets.MAIL_USERNAME != ''
+        if: failure()
         continue-on-error: true
         uses: dawidd6/action-send-mail@v3
+
         with:
           server_address: smtp.gmail.com
           server_port: 465
           secure: true
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Plavist deploy failed – ${{ github.repository }}"
+
+          subject: "Plavist Deploy Failed"
+
           to: ${{ secrets.NOTIFY_EMAIL }}
-          from: Plavist CI <${{ secrets.MAIL_USERNAME }}>
+
+          from: Plavist CI
+
           body: |
-            Deploy failed after tests passed.
-            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Deployment failed.
+
+            Repository: ${{ github.repository }}
+            Branch: ${{ github.ref_name }}
+            Commit: ${{ github.sha }}
+
+            Logs:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
