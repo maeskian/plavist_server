@@ -19,9 +19,11 @@ import {
   shortlistApplication,
   getAllCompanyApplications,
   getApplicationStats,
+  getApplicationStatsAdmin,
   applyToJob,
   getApplicationReport,
   getMyApplications,
+  retryResumeAnalysis,
 } from "./Application.controllers.js";
 
 const router = Router();
@@ -53,6 +55,13 @@ router.get(
 
 router.get("/stats", verifyToken, verifyRole("admin"), getApplicationStats);
 
+router.get(
+  "/stats/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getApplicationStatsAdmin,
+);
+
 router.get("/", verifyToken, verifyRole("super-admin"), getAllApplications);
 
 router.get(
@@ -77,6 +86,13 @@ router.get(
   verifyRole("super-admin", "admin"),
   trackApplicationView,
   getSingleApplication,
+);
+
+router.post(
+  "/:applicationId/retry-resume-analysis",
+  verifyToken,
+  verifyRole("super-admin", "admin"),
+  retryResumeAnalysis,
 );
 
 router.put(

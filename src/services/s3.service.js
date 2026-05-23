@@ -3,6 +3,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getS3Config } from "../config/s3.config.js";
 
 let s3Client = null;
@@ -117,6 +118,22 @@ export async function uploadBufferToS3({
     url: getPublicObjectUrl(key),
     bucket,
   };
+}
+
+/** Time-limited HTTPS URL for private bucket objects (browser download/view). */
+export async function getPresignedDownloadUrl(keyOrUrl, expiresInSeconds = 3600) {
+  const key = parseS3KeyFromUrl(keyOrUrl);
+  if (!key) {
+    throw new Error("Invalid S3 key or URL for presign");
+  }
+
+  const client = getS3Client();
+  const command = new GetObjectCommand({
+    Bucket: getS3Bucket(),
+    Key: key,
+  });
+
+  return getSignedUrl(client, command, { expiresIn: expiresInSeconds });
 }
 
 export async function getObjectBufferFromS3(keyOrUrl) {

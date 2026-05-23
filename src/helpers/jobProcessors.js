@@ -1,5 +1,6 @@
 import Jobs from "../models/Jobs.js";
 import { resolveFileBuffer } from "../utils/fileStorage.utils.js";
+import { withTimeout } from "../utils/asyncTimeout.utils.js";
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
 import AiSettings from "../models/AiSettings.js";
@@ -27,7 +28,9 @@ const SKILL_PASS_TECH_SCORE = 65;
 const JOB_PASS_SCORE = 70;
 
 export async function processResumeAnalysis({ applicationId, jobId, resume }) {
+  const logPrefix = `[JobProcessor] resume ${applicationId}`;
   try {
+    console.log(`${logPrefix} — start`);
     const existingJob = await Jobs.findById(jobId);
     if (!existingJob) {
       throw new Error(`Job not found for ID: ${jobId}`);
@@ -36,13 +39,17 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     let extractedText = "";
     if (resume) {
       try {
+        console.log(`${logPrefix} — fetching PDF from storage`);
         const fileBuffer = await resolveFileBuffer(resume);
         const { default: pdfParse } =
           await import("pdf-parse/lib/pdf-parse.js");
         const pdfData = await pdfParse(fileBuffer);
-        extractedText = pdfData.text;
+        extractedText = pdfData.text || "";
+        console.log(
+          `${logPrefix} — PDF parsed (${extractedText.length} chars)`,
+        );
       } catch (pdfError) {
-        console.error("[JobProcessor] PDF parse failed:", pdfError.message);
+        console.error(`${logPrefix} — PDF failed:`, pdfError.message);
         await Application.findByIdAndUpdate(applicationId, {
           $set: { analysisResume: "failed" },
         });
@@ -50,12 +57,25 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
       }
     }
 
-    const aiData = await aiResumeAnalysis(
-      existingJob.title,
-      existingJob.description,
-      existingJob.experienceLevel,
-      existingJob.skills,
-      extractedText,
+    if (!extractedText.trim()) {
+      console.warn(`${logPrefix} — empty resume text, marking failed`);
+      await Application.findByIdAndUpdate(applicationId, {
+        $set: { analysisResume: "failed" },
+      });
+      return;
+    }
+
+    console.log(`${logPrefix} — calling Gemini`);
+    const aiData = await withTimeout(
+      aiResumeAnalysis(
+        existingJob.title,
+        existingJob.description,
+        existingJob.experienceLevel,
+        existingJob.skills,
+        extractedText,
+      ),
+      120_000,
+      "Resume AI analysis",
     );
 
     await Application.findByIdAndUpdate(applicationId, {
@@ -71,8 +91,9 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
           aiData.aiResumeToJobAnalysis.jobMatchScore,
       },
     });
+    console.log(`${logPrefix} — completed`);
   } catch (error) {
-    console.error("[JobProcessor] Resume analysis error:", error.message);
+    console.error(`${logPrefix} — error:`, error.message);
     try {
       await Application.findByIdAndUpdate(applicationId, {
         $set: { analysisResume: "failed" },

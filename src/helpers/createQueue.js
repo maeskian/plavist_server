@@ -33,12 +33,25 @@ export function createQueue(name) {
         return null;
       }
 
+      const startedAt = Date.now();
       console.log(`[Queue] Processing "${name}/${jobName}" inline...`);
 
       // Fire-and-forget: process asynchronously without blocking the caller
-      processor(data).catch((err) => {
-        console.error(`[Queue] ❌ Error in "${name}/${jobName}":`, err.message);
-      });
+      processor(data)
+        .then(() => {
+          const ms = Date.now() - startedAt;
+          console.log(
+            `[Queue] ✅ Completed "${name}/${jobName}" in ${ms}ms`,
+          );
+        })
+        .catch((err) => {
+          const ms = Date.now() - startedAt;
+          console.error(
+            `[Queue] ❌ Error in "${name}/${jobName}" after ${ms}ms:`,
+            err.message,
+          );
+          if (err.stack) console.error(err.stack);
+        });
 
       return { id: `inline-${Date.now()}` };
     },

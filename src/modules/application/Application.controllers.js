@@ -13,6 +13,9 @@ import { scheduleInterview } from "../interview/Interview.controllers.js";
 import Candidate from "../../models/Candidate.js";
 import { sendApplicationReceivedEmail } from "../../services/mail.service.js";
 import { incrementApplicationUsage } from "../../services/subscription.service.js";
+import User from "../../models/User.js";
+import { getUploadedFileRef } from "../../utils/fileStorage.utils.js";
+import { enrichApplicationList, enrichApplicationDoc } from "../../utils/fileAccess.utils.js";
 
 const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
 
@@ -20,7 +23,10 @@ const applyToJob = async (req, res) => {
   try {
     const { coverLetter = "", jobId } = req.body;
     const userId = req.user.id;
-
+    const user = await User.findById(userId);
+    if (!user) {
+      return sendErrorRes(res, 403, null, "User not found");
+    }
     if (!req.file) {
       return sendValidationRes(res, null, "Resume file is required");
     }
@@ -68,12 +74,14 @@ const applyToJob = async (req, res) => {
       );
     }
 
+    const resumeRef = getUploadedFileRef(req.file);
+
     const newApplication = await Application.create({
       candidateId: candidate._id,
-      applicantName: req.user.name,
+      applicantName: user.name,
       applicantEmail: candidate.contactEmail?.toLowerCase(),
       applicantPhoneNumber: candidate.contactPhone,
-      resume: req.file.path,
+      resume: resumeRef,
       coverLetter,
       jobId: existingJob._id,
       companyId: existingJob.companyId,
@@ -87,7 +95,7 @@ const applyToJob = async (req, res) => {
 
     await aiResumeAnalysisQueue.add("analyze-resume", {
       applicationId: newApplication._id,
-      resume: req.file.path,
+      resume: resumeRef,
       jobId: existingJob._id,
     });
 
@@ -227,9 +235,11 @@ const getAllApplications = async (req, res) => {
     const total = await Application.countDocuments(filter);
     const totalPages = Math.ceil(total / limitNum);
 
+    const withResumeUrls = await enrichApplicationList(applications);
+
     sendPaginatedResponse(
       res,
-      applications,
+      withResumeUrls,
       {
         total,
         page: pageNum,
@@ -306,13 +316,15 @@ const getAllCompanyApplications = async (req, res) => {
       };
     });
 
+    const withResumeUrls = await enrichApplicationList(enriched);
+
     const total = await Application.countDocuments(filter);
-    if (req.company?._id && enriched.length > 0) {
+    if (req.company?._id && withResumeUrls.length > 0) {
       await incrementApplicationUsage(req.company._id);
     }
     sendPaginatedResponse(
       res,
-      enriched,
+      withResumeUrls,
       {
         total,
         page: pageNum,
@@ -380,6 +392,8 @@ const getJobApplications = async (req, res) => {
       };
     });
 
+    const withResumeUrls = await enrichApplicationList(enriched);
+
     const total = await Application.countDocuments(filter);
     const companyId = applications[0]?.companyId;
     if (companyId) {
@@ -387,7 +401,7 @@ const getJobApplications = async (req, res) => {
     }
     sendPaginatedResponse(
       res,
-      enriched,
+      withResumeUrls,
       {
         total,
         page: pageNum,
@@ -418,7 +432,8 @@ const getSingleApplication = async (req, res) => {
     if (application.companyId) {
       await incrementApplicationUsage(application.companyId);
     }
-    sendSuccessRes(res, 200, "Application fetched", application);
+    const withResumeUrl = await enrichApplicationDoc(application);
+    sendSuccessRes(res, 200, "Application fetched", withResumeUrl);
   } catch (error) {
     sendErrorRes(res, 500, error, "Failed to fetch application");
   }
@@ -514,15 +529,48 @@ const getMyApplications = async (req, res) => {
       Application.countDocuments(filter),
     ]);
 
+    const withResumeUrls = await enrichApplicationList(applications);
+
     return sendPaginatedResponse(
       res,
-      applications,
+      withResumeUrls,
       { page, limit, total, totalPages: Math.ceil(total / limit) },
       "Your applications",
     );
   } catch (error) {
     console.error("getMyApplications:", error);
     return sendErrorRes(res, 500, error, "Failed to fetch applications");
+  }
+};
+
+const retryResumeAnalysis = async (req, res) => {
+  try {
+    const { applicationId } = req.params;
+    const application = await Application.findById(applicationId);
+    if (!application) {
+      return sendErrorRes(res, 404, null, "Application not found");
+    }
+    if (!application.resume) {
+      return sendValidationRes(res, null, "Application has no resume on file");
+    }
+
+    await Application.findByIdAndUpdate(applicationId, {
+      $set: { analysisResume: "pending" },
+    });
+
+    await aiResumeAnalysisQueue.add("analyze-resume", {
+      applicationId: application._id,
+      resume: application.resume,
+      jobId: application.jobId,
+    });
+
+    return sendSuccessRes(res, 200, "Resume analysis re-queued", {
+      applicationId: application._id,
+      analysisResume: "pending",
+    });
+  } catch (error) {
+    console.error("retryResumeAnalysis:", error);
+    return sendErrorRes(res, 500, error, "Failed to retry resume analysis");
   }
 };
 
@@ -572,10 +620,43 @@ const getApplicationStats = async (req, res) => {
   }
 };
 
+const getApplicationStatsAdmin = async (req, res) => {
+  try {
+    const [totalAgg, byStatusAgg, averagesAgg] = await Promise.all([
+      Application.countDocuments(),
+      Application.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      Application.aggregate([
+        {
+          $group: {
+            _id: null,
+            avgAiScore: { $avg: "$aiResumeToJobAnalysis.aiScore" },
+            avgJobMatch: { $avg: "$aiResumeToJobAnalysis.jobMatchScore" },
+          },
+        },
+      ]),
+    ]);
+
+    const averages = averagesAgg[0] || {};
+
+    sendSuccessRes(res, 200, "Platform application stats", {
+      total: totalAgg,
+      byStatus: byStatusAgg.map((s) => ({ _id: s._id, count: s.count })),
+      avgAiScore: Number((averages.avgAiScore || 0).toFixed(2)),
+      avgJobMatch: Number((averages.avgJobMatch || 0).toFixed(2)),
+    });
+  } catch (error) {
+    sendErrorRes(res, 500, error, "Failed to fetch platform application stats");
+  }
+};
+
 export {
   applyToJob,
+  retryResumeAnalysis,
   getMyApplications,
   getApplicationReport,
+  getApplicationStatsAdmin,
   getAllApplications,
   getAllCompanyApplications,
   getJobApplications,

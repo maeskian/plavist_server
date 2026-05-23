@@ -9,8 +9,26 @@ import {
   createGeneralRetryOrderHandler,
   verifyGeneralRetryPayment,
 } from "./Payments.controllers.js";
+import {
+  getAllPaymentsAdmin,
+  getPaymentsStatsAdmin,
+} from "./Payments.admin.controllers.js";
 
 const router = Router();
+
+router.get(
+  "/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getAllPaymentsAdmin,
+);
+
+router.get(
+  "/admin/stats",
+  verifyToken,
+  verifyRole("super-admin"),
+  getPaymentsStatsAdmin,
+);
 
 router.get(
   "/skill-retry/pricing",

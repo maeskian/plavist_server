@@ -1,0 +1,6 @@
+{
+  "watch": ["src", "Server.js"],
+  "ext": "js,json",
+  "exec": "node Server.js",
+  "cwd": "."
+}

@@ -1,9 +1,8 @@
+import "./src/config/loadEnv.js";
 import app from "./src/app.js";
 import ConnectDB from "./src/config/ConnectDB.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
-import dotenv from "dotenv";
-
-dotenv.config();
+import { assertBrevoConfigured } from "./src/services/mail.service.js";
 
 //Extra Comment
 
@@ -11,6 +10,12 @@ const PORT = process.env.PORT || 3000;
 
 const start = async () => {
   try {
+    try {
+      assertBrevoConfigured();
+      console.log("[Brevo] API key and sender email loaded");
+    } catch (brevoErr) {
+      console.warn("[Brevo] Email not configured:", brevoErr.message);
+    }
     await ConnectDB();
     await seedSuperAdmin();
     app.listen(PORT, () => {

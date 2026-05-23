@@ -10,12 +10,27 @@ import {
   generateTTSAudio,
   getCompanyInterviews,
   getInterviewStats,
+  getInterviewStatsAdmin,
   getInterviewById,
   startSkillInterview,
   startGeneralInterview,
 } from "./Interview.controllers.js";
 
 const router = Router();
+
+router.get(
+  "/stats/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getInterviewStatsAdmin,
+);
+
+router.get(
+  "/all",
+  verifyToken,
+  verifyRole("super-admin"),
+  getAllInterviews,
+);
 
 router.get("/stats", verifyToken, verifyRole("admin"), getInterviewStats);
 
@@ -66,7 +81,7 @@ router.post(
   endInterview,
 );
 
-// TTS requires auth so interview tokens cannot be abused for Groq quota.
+// TTS requires auth so interview tokens cannot be abused for Vertex quota.
 router.post(
   "/tts/:token",
   verifyToken,

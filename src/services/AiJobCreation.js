@@ -1,6 +1,7 @@
-import Groq from "groq-sdk";
-
-const getGroq = () => new Groq();
+import {
+  geminiGenerateJson,
+  VERTEX_TEXT_MODEL,
+} from "./vertexGemini.service.js";
 
 export const createAiJob = async (
   title,
@@ -11,8 +12,6 @@ export const createAiJob = async (
 ) => {
   try {
     const today = new Date().toISOString().split("T")[0];
-
-    // Build a section listing user-provided values the AI must not override
     const isIndian = jobType === "Indian";
 
     const lockedLines = [];
@@ -97,28 +96,15 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
   "skills": ["string"]
 }`;
 
-    const response = await getGroq().chat.completions.create({
-      model: "llama-3.1-8b-instant",
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a JSON-only API. You must return ONLY valid JSON. No markdown, no code fences, no explanations.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
+    const aiData = await geminiGenerateJson({
+      model: VERTEX_TEXT_MODEL,
+      systemInstruction:
+        "You are a JSON-only API. Return ONLY valid JSON. No markdown, no code fences, no explanations.",
+      userPrompt: prompt,
+      temperature: 0.4,
+      maxOutputTokens: 2048,
     });
 
-    const raw = response.choices[0].message.content
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
-      .trim();
-    const aiData = JSON.parse(raw);
-
-    // Programmatic failsafe: always enforce user-provided values regardless of AI output
     if (overrides.workType) aiData.workType = overrides.workType;
     if (overrides.mode) aiData.mode = overrides.mode;
     if (overrides.experienceLevel)

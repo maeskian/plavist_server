@@ -13,6 +13,8 @@ import {
   updateJob,
   deleteJob,
   jobsStats,
+  jobsStatsAdmin,
+  getAllJobsAdmin,
   singleJobStat,
 } from "./Jobs.controllers.js";
 
@@ -34,6 +36,15 @@ const getJobsWithCandidateGate = (req, res, next) => {
 router.get("/", optionalAuth, getJobsWithCandidateGate);
 
 router.get("/stats", verifyToken, verifyRole("admin"), jobsStats);
+
+router.get(
+  "/stats/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  jobsStatsAdmin,
+);
+
+router.get("/all", verifyToken, verifyRole("super-admin"), getAllJobsAdmin);
 
 router.get("/me", verifyToken, verifyRole("admin"), getMyJobs);
 

@@ -8,8 +8,16 @@ import {
   verifyUpgradePayment,
   getUsage,
 } from "./Subscription.controllers.js";
+import { getAllSubscriptionsAdmin } from "./Subscription.admin.controllers.js";
 
 const router = Router();
+
+router.get(
+  "/admin",
+  verifyToken,
+  verifyRole("super-admin"),
+  getAllSubscriptionsAdmin,
+);
 
 router.get("/plans", getPlans);
 

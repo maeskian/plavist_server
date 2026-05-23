@@ -173,12 +173,40 @@ const emailStyles = {
   `,
 };
 
+const getBrevoApiKey = () => {
+  const key = process.env.BREVO_API_KEY?.trim();
+  if (!key) {
+    throw new Error(
+      "BREVO_API_KEY is missing. Add it to plavist_sever/.env and restart the server.",
+    );
+  }
+  if (!key.startsWith("xkeysib-")) {
+    throw new Error(
+      "BREVO_API_KEY must start with xkeysib- (create it in Brevo → SMTP & API → API keys).",
+    );
+  }
+  return key;
+};
+
+const getSenderEmail = () => {
+  const email = process.env.EMAIL_USER?.trim();
+  if (!email) {
+    throw new Error(
+      "EMAIL_USER is missing. Use a sender email verified in Brevo → Senders.",
+    );
+  }
+  return email;
+};
+
 // Core Brevo API sender
 const brevoSend = async ({ to, subject, html, replyTo }) => {
+  const apiKey = getBrevoApiKey();
+  const senderEmail = getSenderEmail();
+
   const payload = {
     sender: {
       name: process.env.EMAIL_SENDER_NAME || "Plavist",
-      email: process.env.EMAIL_USER,
+      email: senderEmail,
     },
     to: [{ email: to }],
     subject,
@@ -192,8 +220,9 @@ const brevoSend = async ({ to, subject, html, replyTo }) => {
   const res = await fetch(BREVO_API_URL, {
     method: "POST",
     headers: {
-      "api-key": process.env.BREVO_API_KEY,
+      "api-key": apiKey,
       "Content-Type": "application/json",
+      Accept: "application/json",
     },
     body: JSON.stringify(payload),
   });
@@ -201,8 +230,20 @@ const brevoSend = async ({ to, subject, html, replyTo }) => {
   if (!res.ok) {
     const body = await res.text();
     console.error(`Brevo Error ${res.status}:`, body);
+    if (res.status === 401) {
+      throw new Error(
+        "Brevo rejected the API key (401). In Brevo: SMTP & API → API Keys → create a new key, paste into BREVO_API_KEY, restart server. Also verify EMAIL_USER as a sender.",
+      );
+    }
     throw new Error(`Email failed: ${res.status}`);
   }
+};
+
+/** Call on startup to surface misconfiguration early. */
+export const assertBrevoConfigured = () => {
+  getBrevoApiKey();
+  getSenderEmail();
+  return true;
 };
 
 // ============================================================================

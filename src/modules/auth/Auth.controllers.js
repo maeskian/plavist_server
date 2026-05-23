@@ -1,5 +1,4 @@
 import bcrypt from "bcryptjs";
-import dotenv from "dotenv";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -12,8 +11,6 @@ import Otp from "../../models/Otp.js";
 import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
-
-dotenv.config();
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {

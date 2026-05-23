@@ -16,6 +16,8 @@ import JobPreference from "../../models/JobPreference.js";
 import User from "../../models/User.js";
 import { syncProfileStatus } from "../../utils/candidateProfileStatus.utils.js";
 import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
+import { getUploadedFileRef } from "../../utils/fileStorage.utils.js";
+import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
 
 // ============================================
 // CREATE CANDIDATE
@@ -212,22 +214,22 @@ const updateEducation = async (req, res) => {
 const updateResume = async (req, res) => {
   try {
     const userId = req.user.id;
-    const resumeUrl =
-      req.file?.location || req.file?.path || req.body.resumeUrl;
+    const resumeRef =
+      getUploadedFileRef(req.file) || req.body.resumeUrl?.trim();
 
-    if (!resumeUrl)
+    if (!resumeRef)
       return sendValidationRes(res, null, "Resume file or URL is required");
 
     const candidate = await Candidate.findOne({ userId });
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    candidate.resume = resumeUrl;
+    candidate.resume = resumeRef;
     await candidate.save();
     await recalculateAndSaveProfileScore(candidate._id);
 
     return sendSuccessRes(res, 200, "Resume updated successfully", {
-      resume: candidate.resume,
+      resume: await toDownloadableUrl(candidate.resume),
     });
   } catch (error) {
     console.error("updateResume error:", error);
@@ -327,6 +329,10 @@ const getMyProfile = async (req, res) => {
       ) {
         profile.generalInterview.token = generalInterview.token;
       }
+    }
+
+    if (profile.resume) {
+      profile.resume = await toDownloadableUrl(profile.resume);
     }
 
     return sendSuccessRes(res, 200, "Profile fetched successfully", {

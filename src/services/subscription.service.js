@@ -91,7 +91,7 @@ export const activatePaidPlan = async ({
         },
       },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   );
 
   return sub;

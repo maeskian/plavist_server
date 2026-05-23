@@ -15,21 +15,21 @@ import {
   sendInterviewCompleteEmail,
 } from "../../services/mail.service.js";
 
-import Groq from "groq-sdk";
-import dotenv from "dotenv";
 import InterviewConversation from "../../models/InterviewConversation.js";
 import {
   generateInterviewGreeting,
   generateNextInterviewMessage,
 } from "../../services/AiInterviewConversation.js";
+import {
+  convertTextToSpeech,
+  TTS_OUTPUT_MIME,
+} from "../../services/vertexGemini.service.js";
 import { parseInterviewState } from "../../utils/interviewState.utils.js";
 import Candidate from "../../models/Candidate.js";
 import User from "../../models/User.js";
 import { createSkillInterviewForCandidate } from "../../services/createSkillInterview.service.js";
 import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
-dotenv.config();
-
 const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
 
 const getEffectiveInterviewSettings = (settings) => ({
@@ -163,6 +163,8 @@ const getAllInterviews = async (req, res) => {
     }
 
     const interviews = await Interview.find(filter)
+      .populate("companyId", "name")
+      .populate("jobId", "title")
       .skip(skip)
       .limit(limitNum)
       .sort({ createdAt: -1 });
@@ -752,17 +754,12 @@ const handleInterviewConversation = async (req, res) => {
       existingInterview.questionsAsked = 1;
       await existingInterview.save();
 
-      // Optional TTS (non-blocking, non-critical)
+      // Optional TTS via Vertex Gemini (non-blocking, non-critical)
       let greetingAudioBase64 = null;
       try {
-        const groq = new Groq();
-        const wav = await groq.audio.speech.create({
-          model: "canopylabs/orpheus-v1-english",
-          voice: "autumn",
-          response_format: "wav",
-          input: (aiGreeting.content || "").substring(0, 2800),
-        });
-        const audioBuffer = Buffer.from(await wav.arrayBuffer());
+        const audioBuffer = await convertTextToSpeech(
+          aiGreeting.content || "",
+        );
         greetingAudioBase64 = audioBuffer.toString("base64");
       } catch (ttsErr) {
         console.error("[Interview] TTS failed (non-critical):", ttsErr.message);
@@ -1195,7 +1192,7 @@ const getInterviewStatsAdmin = async (req, res) => {
   }
 };
 
-// Controller to generate TTS audio via Groq and pipe it back to the client
+// Controller to generate TTS audio via Vertex AI (Gemini TTS) and stream to client
 const generateTTSAudio = async (req, res) => {
   try {
     const { token } = req.params;
@@ -1214,28 +1211,9 @@ const generateTTSAudio = async (req, res) => {
       return sendErrorRes(res, 410, null, "This interview session has ended");
     }
 
-    if (!process.env.GROQ_API_KEY) {
-      return sendErrorRes(
-        res,
-        503,
-        null,
-        "TTS service not configured — add GROQ_API_KEY to .env",
-      );
-    }
+    const audioBuffer = await convertTextToSpeech(text);
 
-    const safeText = text.trim().substring(0, 3000);
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-    const wav = await groq.audio.speech.create({
-      model: "canopylabs/orpheus-v1-english",
-      voice: "autumn",
-      response_format: "wav",
-      input: safeText,
-    });
-
-    const audioBuffer = Buffer.from(await wav.arrayBuffer());
-
-    res.setHeader("Content-Type", "audio/wav");
+    res.setHeader("Content-Type", TTS_OUTPUT_MIME);
     res.setHeader("Content-Length", audioBuffer.byteLength);
     res.setHeader("Cache-Control", "no-cache");
     res.send(audioBuffer);

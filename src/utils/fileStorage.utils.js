@@ -6,6 +6,7 @@ import {
   isS3Configured,
   parseS3KeyFromUrl,
 } from "../services/s3.service.js";
+import { withTimeout } from "./asyncTimeout.utils.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,10 +16,15 @@ const legacyUploadDir =
     ? "/tmp/uploads"
     : path.join(__dirname, "..", "uploads");
 
+/** S3 key preferred; falls back to URL/path for legacy records. */
+export function getUploadedFileRef(file) {
+  if (!file) return "";
+  return file.key || file.location || file.path || "";
+}
+
 /** Full public URL after multer + S3 middleware. */
 export function getUploadedFileUrl(file) {
-  if (!file) return "";
-  return file.location || file.path || "";
+  return getUploadedFileRef(file);
 }
 
 function isHttpUrl(value) {
@@ -46,15 +52,23 @@ export async function resolveFileBuffer(fileRef) {
   if (isHttpUrl(ref) && isS3Configured()) {
     const key = parseS3KeyFromUrl(ref);
     if (key) {
-      return getObjectBufferFromS3(key);
+      return withTimeout(
+        getObjectBufferFromS3(key),
+        30_000,
+        "S3 download",
+      );
     }
   }
 
   if (isS3Configured() && !isLegacyLocalUpload(ref)) {
     try {
-      return await getObjectBufferFromS3(ref);
-    } catch {
-      // fall through to legacy local
+      return await withTimeout(
+        getObjectBufferFromS3(ref),
+        30_000,
+        "S3 download",
+      );
+    } catch (err) {
+      console.warn("[fileStorage] S3 read failed:", err.message);
     }
   }
 

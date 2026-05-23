@@ -1,6 +1,7 @@
-import Groq from "groq-sdk";
-
-const getGroq = () => new Groq();
+import {
+  geminiGenerateJson,
+  VERTEX_ANALYSIS_MODEL,
+} from "./vertexGemini.service.js";
 
 export const aiResumeAnalysis = async (
   title,
@@ -18,8 +19,8 @@ JOB DETAILS:
 - Required Experience Level: ${experienceLevel}
 - Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}
 
-CANDIDATE RESUME TEXT:
-${extractedText}
+CANDIDATE RESUME TEXT (truncated if long):
+${String(extractedText || "").slice(0, 12000)}
 
 INSTRUCTIONS:
 1. Extract ALL technical skills found in the resume (frameworks, languages, tools, platforms, etc.). Return skill names as lowercase strings, e.g. "flutter", "dart", "react native", "nodejs". Do not restrict to any fixed list — extract whatever is genuinely in the resume.
@@ -42,28 +43,14 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
   }
 }`;
 
-    const response = await getGroq().chat.completions.create({
-      model: "llama-3.1-8b-instant",
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a JSON-only API. You must return ONLY valid JSON. No markdown, no code fences, no explanations.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
+    return await geminiGenerateJson({
+      model: VERTEX_ANALYSIS_MODEL,
+      systemInstruction:
+        "You are a JSON-only API. Return ONLY valid JSON. No markdown. Keep string values on one line; escape internal double quotes.",
+      userPrompt: prompt,
+      temperature: 0.2,
+      maxOutputTokens: 2048,
     });
-
-    const raw = response.choices[0].message.content
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
-      .trim();
-    const aiData = JSON.parse(raw);
-
-    return aiData;
   } catch (error) {
     console.error("Error in aiResumeAnalysis service:", error);
     throw new Error("Failed to analyze resume with AI");

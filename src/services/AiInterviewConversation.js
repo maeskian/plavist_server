@@ -1,4 +1,16 @@
-import Groq from "groq-sdk";
+import {
+  geminiChatCompletion,
+  JSON_ONLY_SYSTEM_INSTRUCTION,
+  VERTEX_ANALYSIS_MODEL,
+  VERTEX_FAST_MODEL,
+  convertTextToSpeech,
+} from "./vertexGemini.service.js";
+import {
+  INTERVIEW_LLM_SCORING,
+  INTERVIEW_POLISH_SPOKEN,
+} from "../config/vertexModels.config.js";
+import { safeJsonParse } from "../utils/safeJsonParse.utils.js";
+import { heuristicEvaluateAnswer } from "../utils/heuristicAnswerScore.utils.js";
 import {
   parseInterviewState,
   resolveInterviewAction,
@@ -11,62 +23,14 @@ import {
   getSkipAcknowledgment,
 } from "../config/interviewQuestionBank.js";
 
-const getGroq = () => new Groq({ apiKey: process.env.GROQ_API_KEY });
+/** Injected into spoken-line prompts so Gemini TTS can use markup tags */
+const SPOKEN_AUDIO_TAGS_INSTRUCTION = `The "content" string is read aloud by text-to-speech. Include 1–3 natural inline audio tags where helpful, e.g. [short pause], [enthusiasm], [curiosity], [interest], [slow]. Keep tags inside the spoken text only; JSON must stay valid.`;
 
-const INTERVIEW_MODEL =
-  process.env.GROQ_INTERVIEW_MODEL || "llama-3.3-70b-versatile";
-const FALLBACK_MODEL = "llama-3.1-8b-instant";
-
-async function groqChat(params, model = INTERVIEW_MODEL) {
-  try {
-    return await getGroq().chat.completions.create({ ...params, model });
-  } catch (err) {
-    if (model === FALLBACK_MODEL) throw err;
-    console.warn(
-      `[Interview AI] ${model} failed (${err.message}), falling back to ${FALLBACK_MODEL}`,
-    );
-    return getGroq().chat.completions.create({ ...params, model: FALLBACK_MODEL });
-  }
-}
-
-function safeJsonParse(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    let inString = false;
-    let escaped = false;
-    let out = "";
-    for (let i = 0; i < raw.length; i++) {
-      const c = raw[i];
-      if (escaped) {
-        out += c;
-        escaped = false;
-      } else if (c === "\\") {
-        out += c;
-        escaped = true;
-      } else if (c === '"') {
-        inString = !inString;
-        out += c;
-      } else if (inString && c.charCodeAt(0) < 0x20) {
-        switch (c) {
-          case "\n":
-            out += "\\n";
-            break;
-          case "\r":
-            out += "\\r";
-            break;
-          case "\t":
-            out += "\\t";
-            break;
-          default:
-            out += `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
-        }
-      } else {
-        out += c;
-      }
-    }
-    return JSON.parse(out);
-  }
+async function interviewGeminiChat(params) {
+  return geminiChatCompletion({
+    ...params,
+    model: params.model || VERTEX_FAST_MODEL,
+  });
 }
 
 function sanitizeSpokenContent(text) {
@@ -94,7 +58,22 @@ const interviewTypeLabel = (interviewType) => {
 /**
  * Evaluate the candidate's last answer only (scores + brief note). No flow decisions here.
  */
-const evaluateCandidateAnswer = async ({
+const scoreCandidateAnswer = async ({
+  lastQuestion,
+  candidateAnswer,
+  interviewType,
+}) => {
+  if (!INTERVIEW_LLM_SCORING) {
+    return heuristicEvaluateAnswer(candidateAnswer);
+  }
+  return evaluateCandidateAnswerWithLlm({
+    lastQuestion,
+    candidateAnswer,
+    interviewType,
+  });
+};
+
+const evaluateCandidateAnswerWithLlm = async ({
   lastQuestion,
   candidateAnswer,
   interviewType,
@@ -117,12 +96,12 @@ JSON only:
 {"relevance":number,"depth":number,"clarity":number,"overall":number}`;
 
   try {
-    const response = await groqChat({
+    const response = await interviewGeminiChat({
       response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
-          content: "Return only valid JSON with four numeric fields.",
+          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} Return four numeric fields: relevance, depth, clarity, overall.`,
         },
         { role: "user", content: prompt },
       ],
@@ -130,11 +109,7 @@ JSON only:
       max_tokens: 120,
     });
 
-    const raw = response.choices[0].message.content
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
-      .trim();
-    const data = safeJsonParse(raw);
+    const data = safeJsonParse(response.choices[0].message.content);
     return {
       relevance: Math.min(10, Math.max(0, Number(data.relevance) || 5)),
       depth: Math.min(10, Math.max(0, Number(data.depth) || 5)),
@@ -143,13 +118,7 @@ JSON only:
     };
   } catch (err) {
     console.error("[evaluateCandidateAnswer]", err.message);
-    const low = detectSkipRequest(candidateAnswer) ? 3 : 5;
-    return {
-      relevance: low,
-      depth: low,
-      clarity: low,
-      overall: low,
-    };
+    return heuristicEvaluateAnswer(candidateAnswer);
   }
 };
 
@@ -175,6 +144,7 @@ Rules:
 - Must end with "?" if this is a question.
 - Never mention scores or say the candidate is struggling.
 - Max 2 sentences.
+- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
 
 Draft:
 ${draft}
@@ -182,17 +152,19 @@ ${draft}
 Return ONLY JSON: {"content":"..."}`;
 
   try {
-    const response = await groqChat({
+    const response = await interviewGeminiChat({
       response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "JSON only." },
+        {
+          role: "system",
+          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
+        },
         { role: "user", content: prompt },
       ],
       temperature: 0.4,
       max_tokens: 200,
     });
-    const raw = response.choices[0].message.content.trim();
-    const data = safeJsonParse(raw);
+    const data = safeJsonParse(response.choices[0].message.content);
     return sanitizeSpokenContent(data.content || draft);
   } catch {
     return sanitizeSpokenContent(draft);
@@ -220,20 +192,24 @@ Write ONE short clarifying follow-up question on the SAME topic.
 - Do NOT ask about a different topic.
 - Be encouraging, not judgmental.
 - End with "?"
+- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
 
 Return ONLY JSON: {"content":"..."}`;
 
   try {
-    const response = await groqChat({
+    const response = await interviewGeminiChat({
       response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "JSON only. One follow-up question." },
+        {
+          role: "system",
+          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} One follow-up question. ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
+        },
         { role: "user", content: prompt },
       ],
       temperature: 0.5,
       max_tokens: 150,
     });
-    const data = safeJsonParse(response.choices[0].message.content.trim());
+    const data = safeJsonParse(response.choices[0].message.content);
     let content = sanitizeSpokenContent(data.content || "");
     if (!content.includes("?")) {
       content =
@@ -267,17 +243,18 @@ export const generateInterviewGreeting = async ({
 
   const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
 
-  const content = await polishSpokenLine({
-    draft,
-    action: "next_question",
-    candidateName,
-    behaviour,
-  });
+  let content = sanitizeSpokenContent(draft);
+  if (INTERVIEW_POLISH_SPOKEN) {
+    content = await polishSpokenLine({
+      draft,
+      action: "next_question",
+      candidateName,
+      behaviour,
+    });
+  }
 
   return {
-    content: content.includes("?")
-      ? content
-      : `${content} ${firstQuestion}`,
+    content: content.includes("?") ? content : `${content} ${firstQuestion}`,
     questionNumber: 1,
     totalPlanned: maxQuestions,
     difficulty: "medium",
@@ -314,87 +291,106 @@ export const generateNextInterviewMessage = async ({
   });
 
   let action = decision.action;
-  let evaluation = await evaluateCandidateAnswer({
-    lastQuestion: state.lastMainQuestionText,
-    candidateAnswer: state.lastCandidateText,
-    interviewType,
-  });
-
-  if (state.wantsSkip) {
-    evaluation = {
-      relevance: 3,
-      depth: 2,
-      clarity: 4,
-      overall: 3,
-    };
-  }
-
-  let content = "";
   let questionNumber = mainQuestionsAsked;
 
-  if (action === "followup") {
-    content = await buildFollowUpQuestion({
-      currentQuestion: state.lastMainQuestionText,
-      candidateAnswer: state.lastCandidateText,
-      candidateName,
-      behaviour,
-      followUpNumber: state.followUpsOnCurrent + 1,
-    });
-
-    if (isDuplicateQuestion(content, state.allAiSpoken)) {
-      action = mainQuestionsAsked >= maxQuestions - 1 ? "end" : "next_question";
-      content = "";
-    } else {
-      questionNumber = mainQuestionsAsked;
+  const buildSpokenContent = async () => {
+    if (action === "followup") {
+      const followUp = await buildFollowUpQuestion({
+        currentQuestion: state.lastMainQuestionText,
+        candidateAnswer: state.lastCandidateText,
+        candidateName,
+        behaviour,
+        followUpNumber: state.followUpsOnCurrent + 1,
+      });
+      if (isDuplicateQuestion(followUp, state.allAiSpoken)) {
+        return { content: "", actionOverride: mainQuestionsAsked >= maxQuestions - 1 ? "end" : "next_question" };
+      }
+      return { content: followUp };
     }
+
+    if (action === "end") {
+      return { content: getClosingMessage(candidateName) };
+    }
+
+    if (action === "next_question") {
+      const nextIndex = mainQuestionsAsked;
+      const bankQuestion = pickQuestionFromBank({
+        interviewType,
+        questionIndex: nextIndex,
+        askedQuestionTexts: state.askedQuestionTexts,
+        candidateName,
+        skills: Array.isArray(skills) ? skills : [],
+      });
+
+      let draft;
+      if (state.wantsSkip) {
+        draft = getSkipAcknowledgment("next_question", bankQuestion) || bankQuestion;
+      } else {
+        const ackPhrases = [
+          "Thanks for sharing that.",
+          "I appreciate your answer.",
+          "Got it, thank you.",
+        ];
+        draft = `${ackPhrases[nextIndex % ackPhrases.length]} ${bankQuestion}`;
+      }
+
+      let line = INTERVIEW_POLISH_SPOKEN
+        ? await polishSpokenLine({
+            draft,
+            action: "next_question",
+            candidateName,
+            behaviour,
+          })
+        : sanitizeSpokenContent(draft);
+
+      if (isDuplicateQuestion(line, state.allAiSpoken)) {
+        const fallback = pickQuestionFromBank({
+          interviewType,
+          questionIndex: nextIndex + 1,
+          askedQuestionTexts: [...state.askedQuestionTexts, line],
+          candidateName,
+          skills,
+        });
+        line = state.wantsSkip
+          ? getSkipAcknowledgment("next_question", fallback) || fallback
+          : `Thanks. ${fallback}`;
+      }
+
+      return { content: line, questionNumber: mainQuestionsAsked + 1 };
+    }
+
+    return { content: "" };
+  };
+
+  const [evaluation, spoken] = await Promise.all([
+    scoreCandidateAnswer({
+      lastQuestion: state.lastMainQuestionText,
+      candidateAnswer: state.lastCandidateText,
+      interviewType,
+    }),
+    buildSpokenContent(),
+  ]);
+
+  if (spoken.actionOverride) {
+    action = spoken.actionOverride;
+  }
+  let content = spoken.content;
+  if (spoken.questionNumber != null) {
+    questionNumber = spoken.questionNumber;
   }
 
-  if (action === "end") {
+  if (action === "end" && !content) {
     content = getClosingMessage(candidateName);
     questionNumber = mainQuestionsAsked;
-  } else if (action === "next_question") {
-    const nextIndex = mainQuestionsAsked;
+  } else if (action === "next_question" && !content) {
     const bankQuestion = pickQuestionFromBank({
       interviewType,
-      questionIndex: nextIndex,
+      questionIndex: mainQuestionsAsked,
       askedQuestionTexts: state.askedQuestionTexts,
       candidateName,
       skills: Array.isArray(skills) ? skills : [],
     });
-
-    if (state.wantsSkip) {
-      const ack = getSkipAcknowledgment("next_question", bankQuestion);
-      content = ack || bankQuestion;
-    } else {
-      const ackPhrases = [
-        "Thanks for sharing that.",
-        "I appreciate your answer.",
-        "Got it, thank you.",
-      ];
-      const ack = ackPhrases[nextIndex % ackPhrases.length];
-      content = `${ack} ${bankQuestion}`;
-    }
-
-    content = await polishSpokenLine({
-      draft: content,
-      action: "next_question",
-      candidateName,
-      behaviour,
-    });
-
-    if (isDuplicateQuestion(content, state.allAiSpoken)) {
-      const fallback = pickQuestionFromBank({
-        interviewType,
-        questionIndex: nextIndex + 1,
-        askedQuestionTexts: [...state.askedQuestionTexts, content],
-        candidateName,
-        skills,
-      });
-      content = state.wantsSkip
-        ? getSkipAcknowledgment("next_question", fallback) || fallback
-        : `Thanks. ${fallback}`;
-    }
-
+    content = sanitizeSpokenContent(`Thanks. ${bankQuestion}`);
     questionNumber = mainQuestionsAsked + 1;
   }
 
@@ -474,7 +470,7 @@ Return ONLY valid JSON:
   "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no"
 }`;
 
-  const response = await groqChat({
+  const response = await interviewGeminiChat({
     response_format: { type: "json_object" },
     messages: [
       {
@@ -485,11 +481,11 @@ Return ONLY valid JSON:
       { role: "user", content: prompt },
     ],
     temperature: 0.3,
+    max_tokens: 4096,
+    model: VERTEX_ANALYSIS_MODEL,
   });
 
-  const raw = response.choices[0].message.content
-    .replace(/```json\n?/g, "")
-    .replace(/```\n?/g, "")
-    .trim();
-  return safeJsonParse(raw);
+  return safeJsonParse(response.choices[0].message.content);
 };
+
+export { convertTextToSpeech };
