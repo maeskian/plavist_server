@@ -92,6 +92,9 @@ jobs:
             echo "Stopping old containers..."
             docker compose down || true
 
+            echo "Checking GCP key..."
+            bash scripts/ensure-gcp-key.sh
+
             echo "Building new image..."
             docker compose build --no-cache
 
