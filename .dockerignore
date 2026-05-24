@@ -11,6 +11,6 @@ uploads
 logs
 *.log
 .DS_Store
-scripts/test-*.js
 plavist-backend-runner-key.json
 *-key.json
+gcp/
