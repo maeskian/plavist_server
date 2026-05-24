@@ -872,7 +872,7 @@ const handleInterviewConversation = async (req, res) => {
     const messageType =
       aiResponse.action === "followup"
         ? "followup"
-        : aiResponse.action === "end"
+        : aiResponse.action === "prompt_end"
           ? "feedback"
           : "question";
 
@@ -897,64 +897,10 @@ const handleInterviewConversation = async (req, res) => {
       { returnDocument: "after" },
     );
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 4. AI decided to END the interview
-    // ─────────────────────────────────────────────────────────────────────────
-    if (aiResponse.action === "end") {
-      existingInterview.status = "completed";
-      existingInterview.completedAt = new Date();
-      await existingInterview.save();
-
-      const timeTaken = existingInterview.startedAt
-        ? Math.round(
-            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-              60000,
-          )
-        : null;
-
-      // Fire-and-forget final analysis (inline queue for Vercel)
-      try {
-        await aiFinalAnalysisQueue.add("generate-final-analysis", {
-          interviewId: existingInterview._id.toString(),
-        });
-      } catch (qErr) {
-        console.error(
-          "[Interview] Failed to queue final analysis:",
-          qErr.message,
-        );
-      }
-
-      // Completion email (best effort)
-      try {
-        await sendInterviewCompleteEmail({
-          to: existingInterview.candidateEmail,
-          candidateName: existingInterview.candidateName,
-          jobTitle: existingInterview.jobId?.title || "General Interview",
-          companyName: existingInterview.companyId?.name || "Plavist",
-          timeTaken,
-        });
-      } catch (emailErr) {
-        console.error("[Interview] Completion email failed:", emailErr.message);
-      }
-
-      return sendSuccessRes(
-        res,
-        200,
-        "Interview completed — analysis in progress",
-        {
-          interviewComplete: true,
-          interviewType,
-          aiMessage: aiResponse.content,
-          questionsAsked: existingInterview.questionsAsked,
-          timeTaken,
-          messages: updatedConversation.messages,
-        },
-      );
-    }
-
-    // Normal continue
+    // Normal continue — candidate must click End Interview to submit
     return sendSuccessRes(res, 200, "Answer received", {
       interviewComplete: false,
+      promptEnd: aiResponse.action === "prompt_end",
       interviewType,
       aiMessage: aiResponse.content,
       action: aiResponse.action,
@@ -991,12 +937,19 @@ const endInterview = async (req, res) => {
       existingInterview.status === "completed" ||
       existingInterview.status === "analyzed"
     ) {
-      return sendErrorRes(
-        res,
-        410,
-        null,
-        "This interview has already been completed",
-      );
+      const timeTaken = existingInterview.startedAt
+        ? Math.round(
+            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+              60000,
+          )
+        : null;
+
+      return sendSuccessRes(res, 200, "Interview already completed", {
+        interviewComplete: true,
+        interviewId: existingInterview._id,
+        questionsAsked: existingInterview.questionsAsked,
+        timeTaken,
+      });
     }
 
     if (existingInterview.status !== "in_progress") {
@@ -1046,6 +999,7 @@ const endInterview = async (req, res) => {
       "Interview ended — analysis has been queued",
       {
         interviewComplete: true,
+        interviewId: existingInterview._id,
         questionsAsked: existingInterview.questionsAsked,
         timeTaken,
       },

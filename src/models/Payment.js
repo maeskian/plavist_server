@@ -20,6 +20,8 @@ const paymentSchema = new Schema(
       enum: [
         "skill_interview_retry",
         "general_interview_retry",
+        "general_analysis_unlock",
+        "skill_analysis_unlock",
         "subscription_upgrade",
         "subscription_renewal",
       ],

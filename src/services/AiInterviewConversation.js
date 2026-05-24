@@ -20,6 +20,7 @@ import {
 import {
   pickQuestionFromBank,
   getClosingMessage,
+  getPromptEndMessage,
   getSkipAcknowledgment,
 } from "../config/interviewQuestionBank.js";
 
@@ -131,7 +132,7 @@ const polishSpokenLine = async ({
   candidateName,
   behaviour,
 }) => {
-  if (!draft || action === "end") {
+  if (!draft || action === "end" || action === "prompt_end") {
     return sanitizeSpokenContent(draft);
   }
 
@@ -303,13 +304,13 @@ export const generateNextInterviewMessage = async ({
         followUpNumber: state.followUpsOnCurrent + 1,
       });
       if (isDuplicateQuestion(followUp, state.allAiSpoken)) {
-        return { content: "", actionOverride: mainQuestionsAsked >= maxQuestions - 1 ? "end" : "next_question" };
+        return { content: "", actionOverride: mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question" };
       }
       return { content: followUp };
     }
 
-    if (action === "end") {
-      return { content: getClosingMessage(candidateName) };
+    if (action === "prompt_end") {
+      return { content: getPromptEndMessage(candidateName) };
     }
 
     if (action === "next_question") {
@@ -379,8 +380,8 @@ export const generateNextInterviewMessage = async ({
     questionNumber = spoken.questionNumber;
   }
 
-  if (action === "end" && !content) {
-    content = getClosingMessage(candidateName);
+  if (action === "prompt_end" && !content) {
+    content = getPromptEndMessage(candidateName);
     questionNumber = mainQuestionsAsked;
   } else if (action === "next_question" && !content) {
     const bankQuestion = pickQuestionFromBank({
@@ -395,12 +396,15 @@ export const generateNextInterviewMessage = async ({
   }
 
   content = sanitizeSpokenContent(content);
-  if (action === "end") {
+  if (action === "prompt_end") {
     content = content.replace(/\?+\s*$/, "").trim();
-    if (!content.toLowerCase().includes("complete")) {
-      content = getClosingMessage(candidateName);
+    if (
+      !content.toLowerCase().includes("end interview") &&
+      !content.toLowerCase().includes("click")
+    ) {
+      content = getPromptEndMessage(candidateName);
     }
-  } else if (!content.includes("?")) {
+  } else if (action !== "prompt_end" && !content.includes("?")) {
     content += " Could you tell me more about that?";
   }
 

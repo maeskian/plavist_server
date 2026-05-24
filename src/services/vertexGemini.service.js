@@ -141,6 +141,43 @@ export const geminiGenerateJson = async (opts) => {
 };
 
 /**
+ * JSON generation with Google Search grounding for real learning resource URLs.
+ */
+export const geminiGenerateJsonWithGrounding = async (opts) => {
+  const ai = getVertexAI();
+  const mergedSystem = opts.systemInstruction
+    ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${opts.systemInstruction}`
+    : JSON_ONLY_SYSTEM_INSTRUCTION;
+
+  const config = {
+    temperature: opts.temperature ?? 0.3,
+    maxOutputTokens: opts.maxOutputTokens ?? 8192,
+    responseMimeType: "application/json",
+    systemInstruction: mergedSystem,
+    tools: [{ googleSearch: {} }],
+  };
+
+  try {
+    const response = await ai.models.generateContent({
+      model: opts.model ?? VERTEX_ANALYSIS_MODEL,
+      contents: opts.userPrompt,
+      config,
+    });
+    const text = response.text;
+    if (!text?.trim()) {
+      throw new Error("Empty grounded JSON from Vertex Gemini");
+    }
+    return safeJsonParse(text);
+  } catch (err) {
+    console.warn(
+      "[Vertex Gemini] Grounded JSON failed, falling back to standard JSON:",
+      err.message,
+    );
+    return geminiGenerateJson(opts);
+  }
+};
+
+/**
  * Groq-shaped helper for interview code: messages[] → single Gemini call.
  */
 export const geminiChatCompletion = async ({

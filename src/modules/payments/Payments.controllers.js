@@ -8,9 +8,12 @@ import {
 import {
   createSkillRetryOrder,
   createGeneralRetryOrder,
+  createAnalysisUnlockOrder,
   verifyPaymentSignature,
   getRazorpayKeyId,
+  getRazorpayCheckoutBranding,
 } from "../../services/razorpay.service.js";
+import Interview from "../../models/Interview.js";
 import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
 
 export const getSkillRetryPricing = async (req, res) => {
@@ -62,6 +65,7 @@ export const createSkillRetryOrderHandler = async (req, res) => {
       currency: order.currency,
       keyId: getRazorpayKeyId(),
       priceInr: CANDIDATE_PAYMENTS.skillInterviewRetry.priceInr,
+      checkoutBranding: getRazorpayCheckoutBranding(),
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to create retry order");
@@ -115,6 +119,7 @@ export const createGeneralRetryOrderHandler = async (req, res) => {
       currency: order.currency,
       keyId: getRazorpayKeyId(),
       priceInr: CANDIDATE_PAYMENTS.generalInterviewRetry.priceInr,
+      checkoutBranding: getRazorpayCheckoutBranding(),
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to create general retry order");
@@ -251,6 +256,199 @@ export const verifySkillRetryPayment = async (req, res) => {
   }
 };
 
+export const getAnalysisUnlockPricing = async (req, res) => {
+  const { interviewId } = req.query;
+  if (!interviewId) {
+    return sendValidationRes(res, null, "interviewId is required");
+  }
+
+  try {
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (!candidate) {
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+    }
+
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      candidateId: candidate._id,
+    });
+
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview not found");
+    }
+
+    const mentor = interview.candidateMentorAnalysis || {};
+    if (mentor.status !== "ready") {
+      return sendErrorRes(res, 400, null, "Analysis is not ready yet");
+    }
+    if (mentor.isUnlocked) {
+      return sendSuccessRes(res, 200, "Already unlocked", { isUnlocked: true });
+    }
+    if (!mentor.requiresPayment) {
+      return sendSuccessRes(res, 200, "Free analysis", {
+        isUnlocked: true,
+        priceInr: 0,
+      });
+    }
+
+    const pricingKey =
+      interview.interviewType === "general"
+        ? "generalAnalysisUnlock"
+        : "skillAnalysisUnlock";
+
+    return sendSuccessRes(res, 200, "Analysis unlock pricing", {
+      ...CANDIDATE_PAYMENTS[pricingKey],
+      currency: "INR",
+      razorpayKeyId: getRazorpayKeyId(),
+      interviewId,
+      paymentType:
+        interview.interviewType === "general"
+          ? "general_analysis_unlock"
+          : "skill_analysis_unlock",
+    });
+  } catch (error) {
+    return sendErrorRes(res, 500, error, "Failed to fetch pricing");
+  }
+};
+
+export const createAnalysisUnlockOrderHandler = async (req, res) => {
+  try {
+    const { interviewId } = req.body;
+    if (!interviewId) {
+      return sendValidationRes(res, null, "interviewId is required");
+    }
+
+    const candidate = await Candidate.findOne({ userId: req.user.id });
+    if (!candidate) {
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+    }
+
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      candidateId: candidate._id,
+    });
+
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview not found");
+    }
+
+    const mentor = interview.candidateMentorAnalysis || {};
+    if (mentor.status !== "ready") {
+      return sendErrorRes(res, 400, null, "Analysis is not ready yet");
+    }
+    if (mentor.isUnlocked) {
+      return sendSuccessRes(res, 200, "Already unlocked", { isUnlocked: true });
+    }
+    if (!mentor.requiresPayment) {
+      return sendErrorRes(res, 400, null, "This analysis is free — no payment needed");
+    }
+
+    const paymentType =
+      interview.interviewType === "general"
+        ? "general_analysis_unlock"
+        : "skill_analysis_unlock";
+
+    const pricingKey =
+      interview.interviewType === "general"
+        ? "generalAnalysisUnlock"
+        : "skillAnalysisUnlock";
+
+    const order = await createAnalysisUnlockOrder({
+      candidateId: candidate._id,
+      userId: req.user.id,
+      interviewId,
+      paymentType,
+    });
+
+    await Payment.create({
+      userId: req.user.id,
+      candidateId: candidate._id,
+      type: paymentType,
+      amountPaise: CANDIDATE_PAYMENTS[pricingKey].pricePaise,
+      razorpayOrderId: order.id,
+      metadata: { interviewId },
+    });
+
+    return sendSuccessRes(res, 201, "Analysis unlock order created", {
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId: getRazorpayKeyId(),
+      priceInr: CANDIDATE_PAYMENTS[pricingKey].priceInr,
+      interviewId,
+      checkoutBranding: getRazorpayCheckoutBranding(),
+    });
+  } catch (error) {
+    return sendErrorRes(res, 500, error, "Failed to create analysis order");
+  }
+};
+
+export const verifyAnalysisUnlockPayment = async (req, res) => {
+  try {
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      interviewId,
+    } = req.body;
+
+    if (
+      !razorpay_order_id ||
+      !razorpay_payment_id ||
+      !razorpay_signature ||
+      !interviewId
+    ) {
+      return sendValidationRes(res, null, "Payment fields and interviewId required");
+    }
+
+    if (
+      !verifyPaymentSignature({
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature,
+      })
+    ) {
+      return sendErrorRes(res, 400, null, "Invalid payment signature");
+    }
+
+    const payment = await Payment.findOne({
+      razorpayOrderId: razorpay_order_id,
+      userId: req.user.id,
+      type: { $in: ["general_analysis_unlock", "skill_analysis_unlock"] },
+      "metadata.interviewId": interviewId,
+    });
+
+    if (!payment) {
+      return sendErrorRes(res, 404, null, "Payment not found");
+    }
+
+    if (payment.status === "paid") {
+      return sendSuccessRes(res, 200, "Already verified", { isUnlocked: true });
+    }
+
+    payment.status = "paid";
+    payment.razorpayPaymentId = razorpay_payment_id;
+    payment.razorpaySignature = razorpay_signature;
+    payment.paidAt = new Date();
+    await payment.save();
+
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: {
+        "candidateMentorAnalysis.isUnlocked": true,
+        "candidateMentorAnalysis.unlockedAt": new Date(),
+        "candidateMentorAnalysis.paymentId": payment._id,
+      },
+    });
+
+    return sendSuccessRes(res, 200, "Analysis unlocked", {
+      isUnlocked: true,
+      interviewId,
+    });
+  } catch (error) {
+    return sendErrorRes(res, 500, error, "Payment verification failed");
+  }
+};
+
 export const razorpayWebhook = async (req, res) => {
   try {
   const signature = req.headers["x-razorpay-signature"];
@@ -259,6 +457,9 @@ export const razorpayWebhook = async (req, res) => {
 
   const { verifyWebhookSignature } = await import(
     "../../services/razorpay.service.js"
+  );
+  const { handleSubscriptionEvent } = await import(
+    "../../services/subscriptionWebhook.handlers.js"
   );
 
   if (
@@ -269,9 +470,19 @@ export const razorpayWebhook = async (req, res) => {
   }
 
   const event = typeof req.body === "object" ? req.body : JSON.parse(rawBody);
+  const eventName = event?.event;
+
+  if (eventName?.startsWith("subscription.")) {
+    try {
+      await handleSubscriptionEvent(eventName, event?.payload || {});
+    } catch (subErr) {
+      console.error("[Webhook] subscription handler:", subErr.message);
+    }
+  }
+
   const paymentEntity = event?.payload?.payment?.entity;
 
-  if (event?.event === "payment.captured" && paymentEntity?.order_id) {
+  if (eventName === "payment.captured" && paymentEntity?.order_id) {
     const existing = await Payment.findOne({
       razorpayOrderId: paymentEntity.order_id,
     });
@@ -280,6 +491,21 @@ export const razorpayWebhook = async (req, res) => {
       existing.razorpayPaymentId = paymentEntity.id;
       existing.paidAt = new Date();
       await existing.save();
+
+      const interviewId = existing.metadata?.interviewId;
+      if (
+        interviewId &&
+        (existing.type === "general_analysis_unlock" ||
+          existing.type === "skill_analysis_unlock")
+      ) {
+        await Interview.findByIdAndUpdate(interviewId, {
+          $set: {
+            "candidateMentorAnalysis.isUnlocked": true,
+            "candidateMentorAnalysis.unlockedAt": new Date(),
+            "candidateMentorAnalysis.paymentId": existing._id,
+          },
+        });
+      }
     }
   }
 

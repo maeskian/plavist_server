@@ -8,6 +8,9 @@ import {
   getGeneralRetryPricing,
   createGeneralRetryOrderHandler,
   verifyGeneralRetryPayment,
+  getAnalysisUnlockPricing,
+  createAnalysisUnlockOrderHandler,
+  verifyAnalysisUnlockPayment,
 } from "./Payments.controllers.js";
 import {
   getAllPaymentsAdmin,
@@ -63,6 +66,27 @@ router.post(
   verifyToken,
   verifyRole("candidate"),
   verifyGeneralRetryPayment,
+);
+
+router.get(
+  "/analysis-unlock/pricing",
+  verifyToken,
+  verifyRole("candidate"),
+  getAnalysisUnlockPricing,
+);
+
+router.post(
+  "/analysis-unlock/order",
+  verifyToken,
+  verifyRole("candidate"),
+  createAnalysisUnlockOrderHandler,
+);
+
+router.post(
+  "/analysis-unlock/verify",
+  verifyToken,
+  verifyRole("candidate"),
+  verifyAnalysisUnlockPayment,
 );
 
 export default router;

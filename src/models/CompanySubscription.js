@@ -15,14 +15,25 @@ const companySubscriptionSchema = new Schema(
     },
     planId: {
       type: String,
-      enum: ["starter", "premium", "growth", "scale"],
+      enum: ["starter", "recruiter_pro", "premium", "growth", "scale"],
       default: "starter",
     },
     status: {
       type: String,
-      enum: ["active", "expired", "cancelled", "pending"],
+      enum: [
+        "active",
+        "trialing",
+        "expired",
+        "cancelled",
+        "pending",
+        "past_due",
+        "paused",
+      ],
       default: "active",
     },
+    trialEndsAt: { type: Date, default: null },
+    nextBillingAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
     currentPeriodStart: { type: Date, default: Date.now },
     currentPeriodEnd: { type: Date, default: null },
     razorpaySubscriptionId: { type: String, default: null },
@@ -35,6 +46,7 @@ const companySubscriptionSchema = new Schema(
     lastPayment: {
       razorpayOrderId: String,
       razorpayPaymentId: String,
+      razorpaySubscriptionId: String,
       amountPaise: Number,
       paidAt: Date,
     },
@@ -42,9 +54,9 @@ const companySubscriptionSchema = new Schema(
   { timestamps: true, versionKey: false },
 );
 
-// companyId index comes from unique: true on the field — do not add schema.index({ companyId })
 companySubscriptionSchema.index({ userId: 1 });
 companySubscriptionSchema.index({ status: 1, currentPeriodEnd: 1 });
+companySubscriptionSchema.index({ razorpaySubscriptionId: 1 });
 
 const CompanySubscription = model(
   "CompanySubscription",

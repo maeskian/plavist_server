@@ -1,6 +1,7 @@
 import {
   processResumeAnalysis,
   processFinalAnalysis,
+  processCandidateMentorAnalysis,
 } from "./jobProcessors.js";
 
 /**
@@ -14,6 +15,9 @@ const processors = {
   },
   "ai-final-analysis-queue": async (data) => {
     await processFinalAnalysis(data);
+  },
+  "ai-candidate-mentor-analysis-queue": async (data) => {
+    await processCandidateMentorAnalysis(data);
   },
 };
 

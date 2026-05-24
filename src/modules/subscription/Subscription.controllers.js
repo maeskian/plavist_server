@@ -1,5 +1,6 @@
-import Payment from "../../models/Payment.js";
 import Company from "../../models/Company.js";
+import Payment from "../../models/Payment.js";
+import User from "../../models/User.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -9,15 +10,23 @@ import {
   listPlansForApi,
   getSubscriptionForUser,
   getUsageSnapshot,
-  activatePaidPlan,
+  activateTrialSubscription,
+  cancelSubscriptionLocally,
   ensureCompanySubscription,
 } from "../../services/subscription.service.js";
 import {
-  createSubscriptionOrder,
-  verifyPaymentSignature,
+  createRazorpayCustomer,
+  createRecruiterProSubscription,
+  cancelRazorpaySubscription,
+  fetchRazorpaySubscription,
   getRazorpayKeyId,
+  getRazorpayCheckoutBranding,
+  verifySubscriptionPaymentSignature,
 } from "../../services/razorpay.service.js";
-import { getRecruiterPlan, PAID_RECRUITER_PLAN_IDS } from "../../config/subscriptionPlans.js";
+import {
+  getRecruiterPlan,
+  PAID_RECRUITER_PLAN_IDS,
+} from "../../config/subscriptionPlans.js";
 
 export const getPlans = async (req, res) => {
   return sendSuccessRes(res, 200, "Plans fetched", {
@@ -52,15 +61,113 @@ export const getMySubscription = async (req, res) => {
   }
 };
 
-export const createUpgradeOrder = async (req, res) => {
+/** Start 14-day trial — creates Razorpay subscription (charge after trial) */
+export const startTrialSubscription = async (req, res) => {
   try {
-    const { planId } = req.body;
-    if (!planId || !PAID_RECRUITER_PLAN_IDS.includes(planId)) {
-      return sendValidationRes(
+    const company = await Company.findOne({ createdBy: req.user.id });
+    if (!company) {
+      return sendErrorRes(res, 404, null, "Company not found");
+    }
+
+    const existing = await ensureCompanySubscription(company._id, req.user.id);
+    if (
+      existing.status === "trialing" ||
+      (existing.status === "active" &&
+        existing.planId === "recruiter_pro")
+    ) {
+      return sendErrorRes(
         res,
+        400,
         null,
-        "planId must be premium, growth, or scale",
+        "You already have an active Plavist Pro subscription or trial.",
       );
+    }
+
+    const user = await User.findById(req.user.id);
+    let customerId = existing.razorpayCustomerId;
+
+    if (!customerId) {
+      const customer = await createRazorpayCustomer({
+        name: user?.name || company.name,
+        email: user?.email,
+        contact: user?.phone,
+      });
+      customerId = customer.id;
+      existing.razorpayCustomerId = customerId;
+      await existing.save();
+    }
+
+    const rzSub = await createRecruiterProSubscription({
+      companyId: company._id,
+      userId: req.user.id,
+      customerId,
+    });
+
+    existing.razorpaySubscriptionId = rzSub.id;
+    existing.status = "pending";
+    await existing.save();
+
+    const plan = getRecruiterPlan("recruiter_pro");
+
+    await Payment.create({
+      userId: req.user.id,
+      companyId: company._id,
+      type: "subscription_upgrade",
+      planId: "recruiter_pro",
+      amountPaise: 0,
+      razorpayOrderId: `sub_${rzSub.id}`,
+      metadata: {
+        razorpaySubscriptionId: rzSub.id,
+        phase: "trial",
+      },
+    });
+
+    return sendSuccessRes(res, 201, "Subscription created — complete checkout", {
+      subscriptionId: rzSub.id,
+      keyId: getRazorpayKeyId(),
+      planId: "recruiter_pro",
+      planName: plan.name,
+      priceInr: plan.priceInr,
+      trialDays: plan.trialDays,
+      amount: 0,
+      currency: "INR",
+      checkoutType: "subscription",
+      checkoutBranding: getRazorpayCheckoutBranding(),
+    });
+  } catch (error) {
+    console.error("[startTrialSubscription]", error);
+    return sendErrorRes(
+      res,
+      500,
+      error,
+      error.message || "Failed to start subscription",
+    );
+  }
+};
+
+export const verifySubscriptionCheckout = async (req, res) => {
+  try {
+    const {
+      razorpay_subscription_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    } = req.body;
+
+    if (!razorpay_subscription_id) {
+      return sendValidationRes(res, null, "razorpay_subscription_id is required");
+    }
+
+    const sig =
+      req.body.razorpay_signature || req.body.razorpay_subscription_signature;
+    if (razorpay_payment_id && sig) {
+      const valid = verifySubscriptionPaymentSignature({
+        razorpay_subscription_id,
+        razorpay_payment_id,
+        razorpay_signature: sig,
+      });
+      if (!valid) {
+        return sendErrorRes(res, 400, null, "Invalid payment signature");
+      }
     }
 
     const company = await Company.findOne({ createdBy: req.user.id });
@@ -68,105 +175,84 @@ export const createUpgradeOrder = async (req, res) => {
       return sendErrorRes(res, 404, null, "Company not found");
     }
 
-    await ensureCompanySubscription(company._id, req.user.id);
+    let rzSub;
+    try {
+      rzSub = await fetchRazorpaySubscription(razorpay_subscription_id);
+    } catch {
+      rzSub = { id: razorpay_subscription_id, customer_id: null };
+    }
 
-    const order = await createSubscriptionOrder({
+    const sub = await activateTrialSubscription({
       companyId: company._id,
       userId: req.user.id,
-      planId,
+      razorpaySubscriptionId: razorpay_subscription_id,
+      razorpayCustomerId: rzSub.customer_id,
     });
 
-    const plan = getRecruiterPlan(planId);
+    const plan = getRecruiterPlan("recruiter_pro");
 
-    await Payment.create({
-      userId: req.user.id,
-      companyId: company._id,
-      type: "subscription_upgrade",
-      planId,
-      amountPaise: plan.pricePaise,
-      razorpayOrderId: order.id,
-      metadata: { planId },
-    });
-
-    return sendSuccessRes(res, 201, "Payment order created", {
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: getRazorpayKeyId(),
-      planId,
-      planName: plan.name,
-      priceInr: plan.priceInr,
+    return sendSuccessRes(res, 200, "Trial started", {
+      subscription: sub,
+      plan,
+      invoice: {
+        invoiceNumber: `PLV-${Date.now()}`,
+        amountInr: 0,
+        description: "Plavist Pro — 14-day free trial (no charge today)",
+        paidAt: new Date().toISOString(),
+        razorpaySubscriptionId: razorpay_subscription_id,
+        razorpayPaymentId: razorpay_payment_id || null,
+      },
     });
   } catch (error) {
-    return sendErrorRes(res, 500, error, "Failed to create payment order");
+    return sendErrorRes(res, 500, error, "Subscription verification failed");
   }
 };
 
-export const verifyUpgradePayment = async (req, res) => {
+export const cancelMySubscription = async (req, res) => {
   try {
-    const {
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      planId,
-    } = req.body;
-
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return sendValidationRes(res, null, "Razorpay payment fields are required");
+    const company = await Company.findOne({ createdBy: req.user.id });
+    if (!company) {
+      return sendErrorRes(res, 404, null, "Company not found");
     }
 
-    if (!verifyPaymentSignature({
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-    })) {
-      return sendErrorRes(res, 400, null, "Invalid payment signature");
+    const data = await getSubscriptionForUser(req.user.id);
+    const rzId = data?.subscription?.razorpaySubscriptionId;
+
+    if (rzId) {
+      try {
+        await cancelRazorpaySubscription(rzId, false);
+      } catch (e) {
+        console.warn("[cancelMySubscription] Razorpay cancel:", e.message);
+      }
     }
 
-    const payment = await Payment.findOne({
-      razorpayOrderId: razorpay_order_id,
-      userId: req.user.id,
-    });
+    const sub = await cancelSubscriptionLocally({ companyId: company._id });
 
-    if (!payment) {
-      return sendErrorRes(res, 404, null, "Payment record not found");
-    }
-
-    if (payment.status === "paid") {
-      return sendSuccessRes(res, 200, "Already verified", { alreadyPaid: true });
-    }
-
-    const resolvedPlanId = planId || payment.planId;
-    if (!PAID_RECRUITER_PLAN_IDS.includes(resolvedPlanId)) {
-      return sendValidationRes(res, null, "Invalid plan");
-    }
-
-    payment.status = "paid";
-    payment.razorpayPaymentId = razorpay_payment_id;
-    payment.razorpaySignature = razorpay_signature;
-    payment.paidAt = new Date();
-    await payment.save();
-
-    const subscription = await activatePaidPlan({
-      companyId: payment.companyId,
-      userId: req.user.id,
-      planId: resolvedPlanId,
-      paymentMeta: {
-        razorpayOrderId: razorpay_order_id,
-        razorpayPaymentId: razorpay_payment_id,
-        amountPaise: payment.amountPaise,
-      },
-    });
-
-    const plan = getRecruiterPlan(resolvedPlanId);
-
-    return sendSuccessRes(res, 200, "Subscription activated", {
-      subscription,
-      plan,
+    return sendSuccessRes(res, 200, "Subscription cancelled", {
+      subscription: sub,
+      message:
+        "Your subscription has been cancelled. You will not be charged if you were still in the free trial.",
     });
   } catch (error) {
-    return sendErrorRes(res, 500, error, "Payment verification failed");
+    return sendErrorRes(res, 500, error, "Failed to cancel subscription");
   }
+};
+
+/** @deprecated — redirects clients to startTrialSubscription */
+export const createUpgradeOrder = async (req, res) => {
+  return startTrialSubscription(req, res);
+};
+
+/** @deprecated */
+export const verifyUpgradePayment = async (req, res) => {
+  if (req.body.razorpay_subscription_id) {
+    return verifySubscriptionCheckout(req, res);
+  }
+  return sendValidationRes(
+    res,
+    null,
+    "Use subscription checkout flow. Call /subscriptions/start-trial instead.",
+  );
 };
 
 export const getUsage = async (req, res) => {

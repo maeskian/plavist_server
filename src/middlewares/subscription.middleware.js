@@ -51,8 +51,8 @@ export const requireAiJobInterviews = async (req, res, next) => {
       return sendErrorRes(
         res,
         403,
-        { code: "PLAN_UPGRADE_REQUIRED", requiredPlan: "growth" },
-        "AI job interviews require Growth plan or higher. Upgrade your subscription.",
+        { code: "PLAN_UPGRADE_REQUIRED", requiredPlan: "recruiter_pro" },
+        "AI job interviews require Plavist Pro. Start your free trial to unlock.",
       );
     }
 

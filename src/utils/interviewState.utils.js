@@ -124,19 +124,19 @@ export const resolveInterviewAction = ({
   const onLastQuestion = mainQuestionsAsked >= maxQuestions - 1;
 
   if (atLimit) {
-    return { action: "end", reason: "max_questions_reached" };
+    return { action: "prompt_end", reason: "max_questions_reached" };
   }
 
   if (state.wantsSkip) {
     if (onLastQuestion) {
-      return { action: "end", reason: "candidate_skip_on_final" };
+      return { action: "prompt_end", reason: "candidate_skip_on_final" };
     }
     return { action: "next_question", reason: "candidate_requested_next" };
   }
 
   if (!followUpEnabled || state.followUpsOnCurrent >= maxFollowUps) {
     if (onLastQuestion) {
-      return { action: "end", reason: "followups_exhausted_final" };
+      return { action: "prompt_end", reason: "followups_exhausted_final" };
     }
     return { action: "next_question", reason: "followups_exhausted" };
   }
@@ -144,7 +144,7 @@ export const resolveInterviewAction = ({
   if (state.isLowEffort) {
     if (state.followUpsOnCurrent >= 1) {
       if (onLastQuestion) {
-        return { action: "end", reason: "low_effort_final" };
+        return { action: "prompt_end", reason: "low_effort_final" };
       }
       return { action: "next_question", reason: "low_effort_move_on" };
     }
@@ -161,7 +161,7 @@ export const resolveInterviewAction = ({
   }
 
   if (onLastQuestion) {
-    return { action: "end", reason: "last_question_answered" };
+    return { action: "prompt_end", reason: "last_question_answered" };
   }
 
   return { action: "next_question", reason: "answer_acceptable" };

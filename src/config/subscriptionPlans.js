@@ -1,7 +1,10 @@
 /**
  * India-market pricing (INR). Amounts in paise for Razorpay (×100).
- * Starter is free; paid plans unlock hiring volume + AI features.
+ * Starter is free; recruiter_pro is the single paid recurring plan.
  */
+export const RECRUITER_TRIAL_DAYS =
+  Number(process.env.RECRUITER_TRIAL_DAYS) || 14;
+
 export const RECRUITER_PLANS = {
   starter: {
     id: "starter",
@@ -10,6 +13,7 @@ export const RECRUITER_PLANS = {
     priceInr: 0,
     pricePaise: 0,
     billingPeriodDays: 30,
+    trialDays: 0,
     limits: {
       activeJobs: 2,
       applicationsPerMonth: 10000,
@@ -24,13 +28,15 @@ export const RECRUITER_PLANS = {
       "AI job creation",
     ],
   },
-  premium: {
-    id: "premium",
-    name: "Premium",
-    description: "Unlimited hiring for growing teams",
-    priceInr: 1400,
-    pricePaise: 140000,
+  recruiter_pro: {
+    id: "recruiter_pro",
+    name: "Plavist Pro",
+    description: "Unlimited hiring with full AI recruitment suite",
+    priceInr: 2499,
+    pricePaise: 249900,
     billingPeriodDays: 30,
+    billingInterval: "monthly",
+    trialDays: RECRUITER_TRIAL_DAYS,
     limits: {
       activeJobs: 999,
       applicationsPerMonth: 10000,
@@ -44,52 +50,21 @@ export const RECRUITER_PLANS = {
       "AI resume scoring & shortlist",
       "Job-specific AI interviews",
       "Talent pool email alerts on publish",
-    ],
-  },
-  growth: {
-    id: "growth",
-    name: "Growth",
-    description: "For growing teams hiring regularly",
-    priceInr: 1999,
-    pricePaise: 199900,
-    billingPeriodDays: 30,
-    limits: {
-      activeJobs: 5,
-      applicationsPerMonth: 200,
-      aiJobInterviews: true,
-      talentPoolJobAlerts: true,
-      aiJobCreation: true,
-    },
-    features: [
-      "5 active job postings",
-      "200 applications / month",
-      "AI resume scoring & shortlist",
-      "Job-specific AI interviews",
-      "Talent pool email alerts on publish",
-    ],
-  },
-  scale: {
-    id: "scale",
-    name: "Scale",
-    description: "High-volume hiring without limits",
-    priceInr: 4999,
-    pricePaise: 499900,
-    billingPeriodDays: 30,
-    limits: {
-      activeJobs: 50,
-      applicationsPerMonth: 2000,
-      aiJobInterviews: true,
-      talentPoolJobAlerts: true,
-      aiJobCreation: true,
-    },
-    features: [
-      "50 active job postings",
-      "2,000 applications / month",
-      "All AI hiring features",
-      "Priority talent pool matching",
+      "AI job creation",
+      "Priority support",
     ],
   },
 };
+
+/** Legacy plan ids map to recruiter_pro for existing DB rows */
+export const LEGACY_PLAN_ID_MAP = {
+  premium: "recruiter_pro",
+  growth: "recruiter_pro",
+  scale: "recruiter_pro",
+};
+
+export const normalizePlanId = (planId) =>
+  LEGACY_PLAN_ID_MAP[planId] || planId || "starter";
 
 export const CANDIDATE_PAYMENTS = {
   skillInterviewRetry: {
@@ -108,9 +83,30 @@ export const CANDIDATE_PAYMENTS = {
     description:
       "Instant retry for your general interview without waiting 3 days",
   },
+  generalAnalysisUnlock: {
+    id: "general_analysis_unlock",
+    label: "General interview mentor analysis",
+    priceInr: 20,
+    pricePaise: 2000,
+    description:
+      "Unlock your full AI mentor report with personalized learning resources",
+  },
+  skillAnalysisUnlock: {
+    id: "skill_analysis_unlock",
+    label: "Skill interview mentor analysis",
+    priceInr: 50,
+    pricePaise: 5000,
+    description:
+      "Unlock your full AI mentor report with skill-specific improvement plan",
+  },
 };
 
-export const getRecruiterPlan = (planId) =>
-  RECRUITER_PLANS[planId] || RECRUITER_PLANS.starter;
+export const getRecruiterPlan = (planId) => {
+  const normalized = normalizePlanId(planId);
+  return RECRUITER_PLANS[normalized] || RECRUITER_PLANS.starter;
+};
 
-export const PAID_RECRUITER_PLAN_IDS = ["premium", "growth", "scale"];
+export const PAID_RECRUITER_PLAN_IDS = ["recruiter_pro"];
+
+export const getRazorpayPlanIdForRecruiter = () =>
+  process.env.RAZORPAY_PLAN_RECRUITER_PRO || "";

@@ -3,6 +3,8 @@ import Razorpay from "razorpay";
 import {
   getRecruiterPlan,
   CANDIDATE_PAYMENTS,
+  getRazorpayPlanIdForRecruiter,
+  RECRUITER_TRIAL_DAYS,
 } from "../config/subscriptionPlans.js";
 
 let razorpayInstance = null;
@@ -24,12 +26,39 @@ export const getRazorpay = () => {
 
 export const getRazorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
 
+/** Branding for Razorpay Checkout.js modal (header title). */
+export const getRazorpayCheckoutBranding = () => {
+  const product = process.env.PLAVIST_PRODUCT_NAME || "Plavist";
+  const legal = process.env.SUMICHA_LEGAL_NAME || "Sumicha";
+  return {
+    checkoutName:
+      process.env.RAZORPAY_CHECKOUT_DISPLAY_NAME || product || "Plavist",
+    legalEntity: legal,
+    productName: product,
+    checkoutDescription: `${product} by ${legal}`,
+    image: process.env.RAZORPAY_CHECKOUT_LOGO_URL || "",
+  };
+};
+
 export const verifyPaymentSignature = ({
   razorpay_order_id,
   razorpay_payment_id,
   razorpay_signature,
 }) => {
   const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+  const expected = crypto
+    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+    .update(body)
+    .digest("hex");
+  return expected === razorpay_signature;
+};
+
+export const verifySubscriptionPaymentSignature = ({
+  razorpay_subscription_id,
+  razorpay_payment_id,
+  razorpay_signature,
+}) => {
+  const body = `${razorpay_payment_id}|${razorpay_subscription_id}`;
   const expected = crypto
     .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
     .update(body)
@@ -61,6 +90,7 @@ export const createRazorpayOrder = async ({
   });
 };
 
+/** @deprecated Use createRecruiterProSubscription for recurring billing */
 export const createSubscriptionOrder = async ({
   companyId,
   userId,
@@ -80,6 +110,69 @@ export const createSubscriptionOrder = async ({
       userId: userId.toString(),
     },
   });
+};
+
+export const createRazorpayCustomer = async ({ name, email, contact }) => {
+  const razorpay = getRazorpay();
+  return razorpay.customers.create({
+    name: name || "Recruiter",
+    email,
+    contact: contact || undefined,
+    fail_existing: "0",
+  });
+};
+
+/**
+ * Create subscription with first charge delayed until after trial.
+ * User completes mandate via Razorpay Checkout (subscription_id).
+ */
+export const createRecruiterProSubscription = async ({
+  companyId,
+  userId,
+  customerId,
+}) => {
+  const razorpayPlanId = getRazorpayPlanIdForRecruiter();
+  if (!razorpayPlanId) {
+    throw new Error(
+      "RAZORPAY_PLAN_RECRUITER_PRO is not configured. Create a plan in Razorpay Dashboard.",
+    );
+  }
+
+  const trialSeconds = RECRUITER_TRIAL_DAYS * 24 * 60 * 60;
+  const startAt = Math.floor(Date.now() / 1000) + trialSeconds;
+
+  const razorpay = getRazorpay();
+  const payload = {
+    plan_id: razorpayPlanId,
+    total_count: 120,
+    customer_notify: 1,
+    start_at: startAt,
+    notes: {
+      type: "recruiter_pro_subscription",
+      planId: "recruiter_pro",
+      companyId: companyId.toString(),
+      userId: userId.toString(),
+    },
+  };
+
+  if (customerId) {
+    payload.customer_id = customerId;
+  }
+
+  return razorpay.subscriptions.create(payload);
+};
+
+export const cancelRazorpaySubscription = async (
+  subscriptionId,
+  cancelAtCycleEnd = false,
+) => {
+  const razorpay = getRazorpay();
+  return razorpay.subscriptions.cancel(subscriptionId, cancelAtCycleEnd);
+};
+
+export const fetchRazorpaySubscription = async (subscriptionId) => {
+  const razorpay = getRazorpay();
+  return razorpay.subscriptions.fetch(subscriptionId);
 };
 
 export const createSkillRetryOrder = async ({ candidateId, userId }) => {
@@ -104,6 +197,29 @@ export const createGeneralRetryOrder = async ({ candidateId, userId }) => {
       type: "general_interview_retry",
       candidateId: candidateId.toString(),
       userId: userId.toString(),
+    },
+  });
+};
+
+export const createAnalysisUnlockOrder = async ({
+  candidateId,
+  userId,
+  interviewId,
+  paymentType,
+}) => {
+  const pricingKey =
+    paymentType === "general_analysis_unlock"
+      ? "generalAnalysisUnlock"
+      : "skillAnalysisUnlock";
+  const { pricePaise } = CANDIDATE_PAYMENTS[pricingKey];
+  return createRazorpayOrder({
+    amountPaise: pricePaise,
+    receipt: `analysis_${Date.now()}`,
+    notes: {
+      type: paymentType,
+      candidateId: candidateId.toString(),
+      userId: userId.toString(),
+      interviewId: interviewId.toString(),
     },
   });
 };

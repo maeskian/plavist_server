@@ -1,10 +1,11 @@
 import Company from "../models/Company.js";
 import CompanySubscription from "../models/CompanySubscription.js";
 import Jobs from "../models/Jobs.js";
-import Application from "../models/Application.js";
 import {
   getRecruiterPlan,
   RECRUITER_PLANS,
+  normalizePlanId,
+  RECRUITER_TRIAL_DAYS,
 } from "../config/subscriptionPlans.js";
 
 const monthKey = (d = new Date()) =>
@@ -41,7 +42,12 @@ export const getSubscriptionForUser = async (userId) => {
   if (!company) return null;
 
   const sub = await ensureCompanySubscription(company._id, userId);
-  return { company, subscription: sub, plan: getRecruiterPlan(sub.planId) };
+  const planId = normalizePlanId(sub.planId);
+  if (sub.planId !== planId) {
+    sub.planId = planId;
+    await sub.save();
+  }
+  return { company, subscription: sub, plan: getRecruiterPlan(planId) };
 };
 
 const resetUsageIfNewMonth = async (sub) => {
@@ -59,9 +65,53 @@ const resetUsageIfNewMonth = async (sub) => {
 export const isSubscriptionActive = (sub) => {
   if (!sub) return false;
   if (sub.planId === "starter") return true;
+  if (sub.status === "trialing") {
+    if (!sub.trialEndsAt) return true;
+    return new Date(sub.trialEndsAt) > new Date();
+  }
   if (sub.status !== "active") return false;
   if (!sub.currentPeriodEnd) return true;
   return new Date(sub.currentPeriodEnd) > new Date();
+};
+
+export const hasPaidRecruiterAccess = (sub) => {
+  if (!sub) return false;
+  const planId = normalizePlanId(sub.planId);
+  if (planId !== "recruiter_pro") return false;
+  return isSubscriptionActive(sub);
+};
+
+export const activateTrialSubscription = async ({
+  companyId,
+  userId,
+  razorpaySubscriptionId,
+  razorpayCustomerId,
+}) => {
+  const now = new Date();
+  const trialEndsAt = addDays(RECRUITER_TRIAL_DAYS, now);
+  const plan = getRecruiterPlan("recruiter_pro");
+
+  const sub = await CompanySubscription.findOneAndUpdate(
+    { companyId },
+    {
+      $set: {
+        userId,
+        planId: "recruiter_pro",
+        status: "trialing",
+        trialEndsAt,
+        nextBillingAt: trialEndsAt,
+        currentPeriodStart: now,
+        currentPeriodEnd: addDays(plan.billingPeriodDays, trialEndsAt),
+        cancelAtPeriodEnd: false,
+        cancelledAt: null,
+        razorpaySubscriptionId,
+        razorpayCustomerId: razorpayCustomerId || null,
+      },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
+
+  return sub;
 };
 
 export const activatePaidPlan = async ({
@@ -70,7 +120,8 @@ export const activatePaidPlan = async ({
   planId,
   paymentMeta = {},
 }) => {
-  const plan = getRecruiterPlan(planId);
+  const normalized = normalizePlanId(planId);
+  const plan = getRecruiterPlan(normalized);
   const now = new Date();
 
   const sub = await CompanySubscription.findOneAndUpdate(
@@ -78,14 +129,18 @@ export const activatePaidPlan = async ({
     {
       $set: {
         userId,
-        planId,
+        planId: normalized,
         status: "active",
+        trialEndsAt: null,
         currentPeriodStart: now,
         currentPeriodEnd: addDays(plan.billingPeriodDays, now),
+        nextBillingAt: addDays(plan.billingPeriodDays, now),
         cancelAtPeriodEnd: false,
+        cancelledAt: null,
         lastPayment: {
           razorpayOrderId: paymentMeta.razorpayOrderId,
           razorpayPaymentId: paymentMeta.razorpayPaymentId,
+          razorpaySubscriptionId: paymentMeta.razorpaySubscriptionId,
           amountPaise: paymentMeta.amountPaise,
           paidAt: now,
         },
@@ -97,6 +152,56 @@ export const activatePaidPlan = async ({
   return sub;
 };
 
+export const renewSubscriptionPeriod = async ({
+  companyId,
+  paymentMeta = {},
+}) => {
+  const sub = await CompanySubscription.findOne({ companyId });
+  if (!sub) return null;
+
+  const plan = getRecruiterPlan("recruiter_pro");
+  const now = new Date();
+  sub.planId = "recruiter_pro";
+  sub.status = "active";
+  sub.trialEndsAt = null;
+  sub.currentPeriodStart = now;
+  sub.currentPeriodEnd = addDays(plan.billingPeriodDays, now);
+  sub.nextBillingAt = addDays(plan.billingPeriodDays, now);
+  sub.lastPayment = {
+    razorpayOrderId: paymentMeta.razorpayOrderId,
+    razorpayPaymentId: paymentMeta.razorpayPaymentId,
+    razorpaySubscriptionId:
+      paymentMeta.razorpaySubscriptionId || sub.razorpaySubscriptionId,
+    amountPaise: paymentMeta.amountPaise,
+    paidAt: now,
+  };
+  await sub.save();
+  return sub;
+};
+
+export const cancelSubscriptionLocally = async ({ companyId }) => {
+  const plan = getRecruiterPlan("starter");
+  const now = new Date();
+
+  return CompanySubscription.findOneAndUpdate(
+    { companyId },
+    {
+      $set: {
+        planId: "starter",
+        status: "cancelled",
+        cancelledAt: now,
+        cancelAtPeriodEnd: false,
+        trialEndsAt: null,
+        nextBillingAt: null,
+        razorpaySubscriptionId: null,
+        currentPeriodStart: now,
+        currentPeriodEnd: addDays(plan.billingPeriodDays, now),
+      },
+    },
+    { returnDocument: "after" },
+  );
+};
+
 export const getUsageSnapshot = async (companyId) => {
   const sub = await CompanySubscription.findOne({ companyId });
   if (!sub) {
@@ -104,7 +209,7 @@ export const getUsageSnapshot = async (companyId) => {
   }
 
   await resetUsageIfNewMonth(sub);
-  const plan = getRecruiterPlan(sub.planId);
+  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
 
   const activeJobs = await Jobs.countDocuments({
     companyId,
@@ -115,6 +220,9 @@ export const getUsageSnapshot = async (companyId) => {
     subscription: sub,
     plan,
     active: isSubscriptionActive(sub),
+    isTrialing: sub.status === "trialing",
+    trialEndsAt: sub.trialEndsAt,
+    nextBillingAt: sub.nextBillingAt,
     usage: {
       activeJobs,
       activeJobsLimit: plan.limits.activeJobs,
@@ -145,7 +253,7 @@ export const assertCanPublishJob = async (companyId, userId) => {
     };
   }
 
-  const plan = getRecruiterPlan(sub.planId);
+  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
   const activeJobs = await Jobs.countDocuments({
     companyId,
     status: "published",
@@ -177,7 +285,7 @@ export const assertCanViewApplication = async (companyId, userId) => {
     };
   }
 
-  const plan = getRecruiterPlan(sub.planId);
+  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
   const used = sub.usage?.applicationsThisMonth || 0;
 
   if (used >= plan.limits.applicationsPerMonth) {
@@ -203,8 +311,8 @@ export const incrementApplicationUsage = async (companyId) => {
 
 export const hasFeature = async (companyId, featureKey) => {
   const sub = await CompanySubscription.findOne({ companyId });
-  const plan = getRecruiterPlan(sub?.planId || "starter");
-  if (!isSubscriptionActive(sub) && sub?.planId !== "starter") {
+  const plan = getRecruiterPlan(normalizePlanId(sub?.planId || "starter"));
+  if (!isSubscriptionActive(sub) && normalizePlanId(sub?.planId) !== "starter") {
     return false;
   }
   return Boolean(plan.limits[featureKey]);
@@ -217,6 +325,7 @@ export const listPlansForApi = () =>
     description: p.description,
     priceInr: p.priceInr,
     pricePaise: p.pricePaise,
+    trialDays: p.trialDays || 0,
     features: p.features,
     limits: p.limits,
   }));

@@ -22,10 +22,17 @@ import {
   sendSkillFailEmail,
 } from "../services/mail.service.js";
 import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
-
-const GENERAL_PASS_SCORE = 60;
-const SKILL_PASS_TECH_SCORE = 65;
-const JOB_PASS_SCORE = 70;
+import {
+  generateCandidateMentorAnalysis,
+  getMentorAnalysisPolicy,
+} from "../services/AiCandidateMentorAnalysis.service.js";
+import { sendAnalysisReadyEmail } from "../services/mail.service.js";
+import {
+  GENERAL_PASS_SCORE,
+  SKILL_PASS_TECH_SCORE,
+  JOB_PASS_SCORE,
+  JOB_PASS_RESUME_MATCH,
+} from "./mentorAnalysis.constants.js";
 
 export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   const logPrefix = `[JobProcessor] resume ${applicationId}`;
@@ -197,6 +204,13 @@ export async function processFinalAnalysis({ interviewId }) {
           );
         }
       }
+
+      await enqueueCandidateMentorAnalysis({
+        interviewId: interview._id.toString(),
+        interviewType: "general",
+        passed,
+        overallScore: score,
+      });
       return;
     }
 
@@ -238,10 +252,24 @@ export async function processFinalAnalysis({ interviewId }) {
           console.error("[Email] skill fail:", e.message),
         );
       }
+
+      await enqueueCandidateMentorAnalysis({
+        interviewId: interview._id.toString(),
+        interviewType: "skill_based",
+        passed,
+        overallScore: techScore,
+      });
       return;
     }
 
     if (interview.interviewType === "job_specific" && interview.applicationId) {
+      const application = await Application.findById(interview.applicationId);
+      const resumeMatch =
+        application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
+      const passed =
+        (analysisData.overallScore || 0) >= JOB_PASS_SCORE &&
+        resumeMatch >= JOB_PASS_RESUME_MATCH;
+
       await Application.findByIdAndUpdate(interview.applicationId, {
         $set: {
           status: "ai_interview_complete",
@@ -256,15 +284,173 @@ export async function processFinalAnalysis({ interviewId }) {
         },
       });
 
-      // Strict: both interview score and resume match must clear 70
       await handleJobInterviewDecision({
         applicationId: interview.applicationId,
         interviewId: interview._id,
         overallScore: analysisData.overallScore || 0,
         summary: analysisData.summary,
       });
+
+      await enqueueCandidateMentorAnalysis({
+        interviewId: interview._id.toString(),
+        interviewType: "job_specific",
+        passed,
+        overallScore: analysisData.overallScore || 0,
+      });
     }
   } catch (error) {
     console.error("[JobProcessor] Final analysis error:", error);
+  }
+}
+
+async function enqueueCandidateMentorAnalysis({
+  interviewId,
+  interviewType,
+  passed,
+  overallScore,
+}) {
+  const policy = getMentorAnalysisPolicy({
+    interviewType,
+    passed,
+    overallScore,
+  });
+
+  if (!policy.shouldGenerate) {
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: { "candidateMentorAnalysis.status": "skipped" },
+    });
+    return;
+  }
+
+  await Interview.findByIdAndUpdate(interviewId, {
+    $set: {
+      "candidateMentorAnalysis.status": "pending",
+      "candidateMentorAnalysis.unlockPriceInr": policy.unlockPriceInr,
+      "candidateMentorAnalysis.requiresPayment": policy.requiresPayment,
+      "candidateMentorAnalysis.isUnlocked": policy.isUnlocked,
+      "candidateMentorAnalysis.hideOutcome": policy.hideOutcome,
+    },
+  });
+
+  try {
+    processCandidateMentorAnalysis({ interviewId, passed, overallScore }).catch(
+      (err) =>
+        console.error("[JobProcessor] Mentor analysis inline error:", err.message),
+    );
+  } catch (qErr) {
+    console.error("[JobProcessor] Mentor analysis enqueue failed:", qErr.message);
+  }
+}
+
+export async function processCandidateMentorAnalysis({
+  interviewId,
+  passed,
+  overallScore,
+}) {
+  const logPrefix = `[JobProcessor] mentor ${interviewId}`;
+  try {
+    console.log(`${logPrefix} — start`);
+
+    const interview = await Interview.findById(interviewId)
+      .populate("jobId", "title skills")
+      .populate("companyId", "name");
+
+    if (!interview) {
+      console.error(`${logPrefix} — interview not found`);
+      return;
+    }
+
+    const policy = getMentorAnalysisPolicy({
+      interviewType: interview.interviewType,
+      passed,
+      overallScore,
+    });
+
+    if (!policy.shouldGenerate) {
+      await Interview.findByIdAndUpdate(interviewId, {
+        $set: { "candidateMentorAnalysis.status": "skipped" },
+      });
+      return;
+    }
+
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: { "candidateMentorAnalysis.status": "processing" },
+    });
+
+    const conversation = await InterviewConversation.findOne({ interviewId });
+    if (!conversation?.messages?.length) {
+      throw new Error("No conversation messages for mentor analysis");
+    }
+
+    const job = interview.jobId || {};
+    const skills =
+      interview.metadata?.skillsCovered ||
+      (Array.isArray(job.skills) ? job.skills : []);
+
+    const reportData = await generateCandidateMentorAnalysis({
+      candidateName: interview.candidateName,
+      interviewType: interview.interviewType,
+      jobTitle:
+        interview.interviewType === "general"
+          ? "General Skills Interview"
+          : interview.interviewType === "skill_based"
+            ? "Skill Assessment Interview"
+            : job.title || "Job Interview",
+      skills,
+      messages: conversation.messages,
+      hideOutcome: policy.hideOutcome,
+    });
+
+    const jobTitle =
+      interview.interviewType === "job_specific"
+        ? job.title || "Job Interview"
+        : interview.interviewType === "skill_based"
+          ? "Skill Assessment Interview"
+          : "General Skills Interview";
+
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: {
+        "candidateMentorAnalysis.status": "ready",
+        "candidateMentorAnalysis.generatedAt": new Date(),
+        "candidateMentorAnalysis.preview": {
+          executiveSummary: reportData.executiveSummary || "",
+          highlights: reportData.highlights || [],
+        },
+        "candidateMentorAnalysis.report": {
+          mentorLetter: reportData.mentorLetter || "",
+          overallScore: reportData.overallScore ?? null,
+          scoreBreakdown: reportData.scoreBreakdown || {},
+          whatWentWell: reportData.whatWentWell || [],
+          areasToImprove: reportData.areasToImprove || [],
+          questionByQuestion: reportData.questionByQuestion || [],
+          actionPlan: reportData.actionPlan || [],
+          learningResources: reportData.learningResources || [],
+          practicePrompts: reportData.practicePrompts || [],
+          interviewTips: reportData.interviewTips || [],
+        },
+      },
+    });
+
+    const email = interview.candidateEmail;
+    if (email) {
+      const frontendUrl =
+        process.env.FRONTEND_URL || "http://localhost:3000";
+      await sendAnalysisReadyEmail({
+        to: email,
+        userName: interview.candidateName,
+        jobTitle,
+        dashboardUrl: `${frontendUrl}/candidate/interviews/${interviewId}?tab=analysis`,
+        userType: "candidate",
+      }).catch((e) =>
+        console.error(`${logPrefix} — analysis email failed:`, e.message),
+      );
+    }
+
+    console.log(`${logPrefix} — completed`);
+  } catch (error) {
+    console.error(`${logPrefix} — error:`, error.message);
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: { "candidateMentorAnalysis.status": "failed" },
+    }).catch(() => {});
   }
 }

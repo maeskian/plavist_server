@@ -18,8 +18,33 @@ import {
   toggleCandidateStatus,
   deleteMyProfile,
 } from "./Candidate.controllers.js";
+import {
+  listCandidateInterviews,
+  getCandidateInterviewDetail,
+  getCandidateMentorAnalysis,
+} from "./CandidateInterview.controllers.js";
 
 const router = Router();
+
+// Candidate interview history & mentor analysis
+router.get(
+  "/interviews",
+  verifyToken,
+  verifyRole("candidate"),
+  listCandidateInterviews,
+);
+router.get(
+  "/interviews/:id",
+  verifyToken,
+  verifyRole("candidate"),
+  getCandidateInterviewDetail,
+);
+router.get(
+  "/interviews/:id/mentor-analysis",
+  verifyToken,
+  verifyRole("candidate"),
+  getCandidateMentorAnalysis,
+);
 
 // Candidate self routes
 router.post("/create", verifyToken, createCandidate);

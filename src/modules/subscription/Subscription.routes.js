@@ -4,6 +4,9 @@ import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   getPlans,
   getMySubscription,
+  startTrialSubscription,
+  verifySubscriptionCheckout,
+  cancelMySubscription,
   createUpgradeOrder,
   verifyUpgradePayment,
   getUsage,
@@ -33,6 +36,27 @@ router.get(
   verifyToken,
   verifyRole("admin"),
   getUsage,
+);
+
+router.post(
+  "/start-trial",
+  verifyToken,
+  verifyRole("admin"),
+  startTrialSubscription,
+);
+
+router.post(
+  "/verify",
+  verifyToken,
+  verifyRole("admin"),
+  verifySubscriptionCheckout,
+);
+
+router.post(
+  "/cancel",
+  verifyToken,
+  verifyRole("admin"),
+  cancelMySubscription,
 );
 
 router.post(

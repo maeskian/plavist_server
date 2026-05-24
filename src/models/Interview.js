@@ -65,6 +65,79 @@ const interviewSchema = new Schema(
       },
       analyzedAt: { type: Date, default: null },
     },
+    candidateMentorAnalysis: {
+      status: {
+        type: String,
+        enum: ["pending", "processing", "ready", "skipped", "failed"],
+        default: null,
+      },
+      generatedAt: { type: Date, default: null },
+      unlockPriceInr: { type: Number, default: null },
+      requiresPayment: { type: Boolean, default: false },
+      isUnlocked: { type: Boolean, default: false },
+      unlockedAt: { type: Date, default: null },
+      paymentId: {
+        type: Schema.Types.ObjectId,
+        ref: "Payment",
+        default: null,
+      },
+      hideOutcome: { type: Boolean, default: false },
+      preview: {
+        executiveSummary: { type: String, default: "" },
+        highlights: [String],
+      },
+      report: {
+        mentorLetter: { type: String, default: "" },
+        overallScore: { type: Number, min: 0, max: 100, default: null },
+        scoreBreakdown: {
+          communication: { type: Number, default: null },
+          technical: { type: Number, default: null },
+          confidence: { type: Number, default: null },
+          structure: { type: Number, default: null },
+        },
+        whatWentWell: [
+          {
+            title: String,
+            detail: String,
+            exampleFromInterview: String,
+          },
+        ],
+        areasToImprove: [
+          {
+            title: String,
+            detail: String,
+            exampleFromInterview: String,
+            impact: String,
+          },
+        ],
+        questionByQuestion: [
+          {
+            question: String,
+            yourAnswer: String,
+            feedback: String,
+            score: Number,
+          },
+        ],
+        actionPlan: [
+          {
+            priority: String,
+            task: String,
+            timeframe: String,
+          },
+        ],
+        learningResources: [
+          {
+            title: String,
+            url: String,
+            type: String,
+            whyRecommended: String,
+            isFree: { type: Boolean, default: true },
+          },
+        ],
+        practicePrompts: [String],
+        interviewTips: [String],
+      },
+    },
   },
   { timestamps: true, versionKey: false },
 );
