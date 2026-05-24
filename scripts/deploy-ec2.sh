@@ -56,11 +56,14 @@ fi
 
 bash scripts/ensure-gcp-key.sh
 
-echo "Validating .env before touching containers..."
-node scripts/validate-env.mjs --docker
+echo "Validating .env on host (no Node required)..."
+bash scripts/validate-env-host.sh
 
 echo "Building new image (old container keeps running until build succeeds)..."
 docker compose build
+
+echo "Validating env inside built image..."
+docker compose run --rm --no-deps plavist-server node scripts/validate-env.mjs --docker
 
 echo "Starting updated container..."
 if ! docker compose up -d; then

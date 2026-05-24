@@ -11,7 +11,7 @@ echo "Backing up .env..."
 cp .env ".env.backup.$(date +%Y%m%d_%H%M%S)"
 
 echo "Validating .env for Docker production..."
-node scripts/validate-env.mjs --docker
+bash scripts/validate-env-host.sh
 
 echo "Restarting container (no rebuild unless you pass --build)..."
 if [ "${1:-}" = "--build" ]; then

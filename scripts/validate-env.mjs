@@ -15,8 +15,15 @@ const dockerMode = process.argv.includes("--docker");
 
 const loaded = dotenv.config({ path: envPath });
 if (loaded.error) {
-  console.error(`[validate-env] Cannot read ${envPath}:`, loaded.error.message);
-  process.exit(1);
+  if (dockerMode) {
+    // docker compose injects env_file vars; /app/.env is not copied into the image
+    console.warn(
+      `[validate-env] No ${envPath} in container (using compose env_file variables)`,
+    );
+  } else {
+    console.error(`[validate-env] Cannot read ${envPath}:`, loaded.error.message);
+    process.exit(1);
+  }
 }
 
 if (dockerMode) {
