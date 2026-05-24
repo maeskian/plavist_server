@@ -8,7 +8,15 @@ services:
     env_file:
       - .env
     environment:
+      GCP_PROJECT_ID: plavist-mvp
+      GCP_LOCATION: us-central1
+      # MATCH THIS to the volume path below
       GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/plavist-backend-runner-key.json
+      VERTEX_GEMINI_MODEL: gemini-2.5-flash
+      VERTEX_GEMINI_MODEL_FALLBACK: gemini-2.5-flash
+      VERTEX_GEMINI_ANALYSIS_MODEL: gemini-2.5-flash
     volumes:
-      # Mount a folder (more reliable than single-file bind mounts)
+      # Use ONE volumes section and mount the whole folder
+      # ./gcp (on EC2) maps to /app/gcp (inside Docker)
+      # :ro makes it "Read-Only" for extra security
       - ./gcp:/app/gcp:ro
