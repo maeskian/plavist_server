@@ -80,7 +80,18 @@ jobs:
             export APP_DIR=/home/ubuntu/plavist_server
             export HEALTH_URL=http://127.0.0.1:8001/
             cd "$APP_DIR"
-            chmod +x scripts/deploy-ec2.sh
+
+            # Pull deploy scripts first (EC2 may still be on an older commit)
+            echo "Fetching latest main before deploy..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            if [ ! -f scripts/deploy-ec2.sh ]; then
+              echo "ERROR: scripts/deploy-ec2.sh missing after git pull"
+              exit 1
+            fi
+
+            chmod +x scripts/deploy-ec2.sh scripts/restart-safe.sh 2>/dev/null || true
             bash scripts/deploy-ec2.sh
 
       - name: Public health check
