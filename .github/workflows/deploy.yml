@@ -77,44 +77,25 @@ jobs:
 
           script: |
             set -e
-
-            APP_DIR=/home/ubuntu/plavist_server
+            export APP_DIR=/home/ubuntu/plavist_server
+            export HEALTH_URL=http://127.0.0.1:8001/
             cd "$APP_DIR"
+            chmod +x scripts/deploy-ec2.sh
+            bash scripts/deploy-ec2.sh
 
-            echo "Stopping old containers..."
-            docker compose down || true
-
-            echo "Fixing ownership (Docker/sudo can leave root-owned files)..."
-            sudo chown -R ubuntu:ubuntu "$APP_DIR"
-
-            echo "Pulling latest code..."
-            git fetch origin main
-            git reset --hard origin/main
-
-            echo "Setting up GCP key..."
-            mkdir -p gcp
-            if [ -d gcp/plavist-backend-runner-key.json ]; then
-              sudo rm -rf gcp/plavist-backend-runner-key.json
+      - name: Public health check
+        if: vars.PUBLIC_HEALTH_URL != ''
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "${{ vars.PUBLIC_HEALTH_URL }}"; then
+              echo "Public health OK"
+              exit 0
             fi
-            if [ -n "${GCP_SERVICE_ACCOUNT_JSON:-}" ]; then
-              printf '%s' "$GCP_SERVICE_ACCOUNT_JSON" > gcp/plavist-backend-runner-key.json
-              sudo chown 1001:1001 gcp/plavist-backend-runner-key.json
-              sudo chmod 644 gcp/plavist-backend-runner-key.json
-              echo "GCP key written from GitHub Secret."
-            else
-              echo "ERROR: GCP_SERVICE_ACCOUNT_JSON secret is empty!"
-              exit 1
-            fi
-
-            bash scripts/ensure-gcp-key.sh
-
-            echo "Building and starting..."
-            docker compose up -d --build
-
-            echo "Cleaning unused Docker images..."
-            docker image prune -f
-
-            echo "Deployment completed successfully."
+            echo "Waiting for public API ($i/12)..."
+            sleep 5
+          done
+          echo "Public health check failed"
+          exit 1
 
       - name: Notify on deploy failure
         if: failure()

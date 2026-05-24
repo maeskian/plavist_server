@@ -20,3 +20,15 @@ services:
       # ./gcp (on EC2) maps to /app/gcp (inside Docker)
       # :ro makes it "Read-Only" for extra security
       - ./gcp:/app/gcp:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8001/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 45s

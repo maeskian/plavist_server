@@ -1,6 +1,7 @@
 import "./src/config/loadEnv.js";
 import app from "./src/app.js";
 import ConnectDB from "./src/config/ConnectDB.js";
+import { assertRazorpayEnvironment } from "./src/config/razorpayEnv.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
 import syncCandidateIndexes from "./src/utils/syncCandidateIndexes.utils.js";
 import { assertBrevoConfigured } from "./src/services/mail.service.js";
@@ -11,6 +12,7 @@ const PORT = process.env.PORT || 8001;
 
 const start = async () => {
   try {
+    assertRazorpayEnvironment();
     try {
       assertBrevoConfigured();
       console.log("[Brevo] API key and sender email loaded");

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "test:ci": "node --check Server.js && node --check src/app.js && node --check src/config/loadEnv.js",
+    "test:ci": "node --check Server.js && node --check src/app.js && node --check src/config/loadEnv.js && node --check src/config/razorpayEnv.js",
     "dev": "nodemon Server.js",
     "start": "node Server.js",
     "lint": "eslint .",
