@@ -14,8 +14,9 @@ fi
 
 if [ ! -f "$KEY_PATH" ]; then
   echo "ERROR: $KEY_PATH not found."
-  echo "Copy it from your Mac:"
-  echo "  scp -i plavist-backend.pem plavist-backend-runner-key.json ubuntu@YOUR_EC2:~/plavist_server/gcp/"
+  echo "Fix (pick one):"
+  echo "  A) GitHub → Settings → Secrets → add GCP_SERVICE_ACCOUNT_JSON (full JSON file contents)"
+  echo "  B) From Mac: scp plavist-backend-runner-key.json ubuntu@EC2:~/plavist_server/gcp/"
   exit 1
 fi
 

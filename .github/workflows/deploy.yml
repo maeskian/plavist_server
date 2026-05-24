@@ -75,10 +75,14 @@ jobs:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.0
 
+        env:
+          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          envs: GCP_SERVICE_ACCOUNT_JSON
 
           script: |
             set -e
@@ -92,7 +96,15 @@ jobs:
             echo "Stopping old containers..."
             docker compose down || true
 
-            echo "Checking GCP key..."
+            echo "Setting up GCP key..."
+            mkdir -p gcp
+            if [ -d gcp/plavist-backend-runner-key.json ]; then
+              sudo rm -rf gcp/plavist-backend-runner-key.json
+            fi
+            if [ -n "${GCP_SERVICE_ACCOUNT_JSON:-}" ]; then
+              printf '%s' "$GCP_SERVICE_ACCOUNT_JSON" > gcp/plavist-backend-runner-key.json
+              echo "GCP key written from GitHub Secret."
+            fi
             bash scripts/ensure-gcp-key.sh
 
             echo "Building new image..."
