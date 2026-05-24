@@ -43,17 +43,15 @@ const register = async (req, res) => {
     const hasedPassword = await bcrypt.hash(password, 10);
 
     const newUser = new User({ name, email, password: hasedPassword, role });
+    await newUser.save();
 
     if (role === "candidate") {
-      const newCandidate = new Candidate({
+      await Candidate.create({
         userId: newUser._id,
         contactEmail: email,
         profileStatus: "PROFILE_INCOMPLETE",
       });
-      await newCandidate.save();
     }
-
-    await newUser.save();
 
     const otp = generateOTP();
 

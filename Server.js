@@ -2,6 +2,7 @@ import "./src/config/loadEnv.js";
 import app from "./src/app.js";
 import ConnectDB from "./src/config/ConnectDB.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
+import syncCandidateIndexes from "./src/utils/syncCandidateIndexes.utils.js";
 import { assertBrevoConfigured } from "./src/services/mail.service.js";
 
 //Extra Comment
@@ -17,6 +18,7 @@ const start = async () => {
       console.warn("[Brevo] Email not configured:", brevoErr.message);
     }
     await ConnectDB();
+    await syncCandidateIndexes();
     await seedSuperAdmin();
     app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);
