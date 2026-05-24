@@ -7,3 +7,9 @@ services:
       - "8001:8001"
     env_file:
       - .env
+    environment:
+      # Path inside the container (matches volume mount below)
+      GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/plavist-backend-runner-key.json
+    volumes:
+      # Key file lives on EC2 host only — never committed to git
+      - ./plavist-backend-runner-key.json:/app/gcp/plavist-backend-runner-key.json:ro
