@@ -26,5 +26,5 @@ if ! head -1 "$KEY_PATH" | grep -q '{'; then
 fi
 
 sudo chown 1001:1001 "$KEY_PATH"
-sudo chmod 400 "$KEY_PATH"
+sudo chmod 644 "$KEY_PATH"
 echo "OK: GCP key is a valid file at $KEY_PATH"

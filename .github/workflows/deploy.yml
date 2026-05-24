@@ -19,26 +19,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Setup Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      # 3. Install dependencies
       - name: Install dependencies
         run: npm ci
 
-      # 4. Run lint/tests
       - name: Run CI checks
         run: npm run test:ci
 
-      # 5. Email on test failure
       - name: Notify on test failure
         if: failure()
         continue-on-error: true
@@ -83,44 +78,63 @@ jobs:
           script: |
             set -e
 
-            cd /home/ubuntu/plavist_server
+            APP_DIR=/home/ubuntu/plavist_server
+            cd "$APP_DIR"
+
+            echo "Stopping old containers..."
+            docker compose down || true
+
+            echo "Fixing ownership (Docker/sudo can leave root-owned files)..."
+            sudo chown -R ubuntu:ubuntu "$APP_DIR"
 
             echo "Pulling latest code..."
             git fetch origin main
             git reset --hard origin/main
 
-            echo "Stopping old containers..."
-            docker compose down || true
-
             echo "Setting up GCP key..."
-
-            # 1. Clean up any existing 'ghost' directories
-            sudo rm -rf gcp/plavist-backend-runner-key.json
             mkdir -p gcp
-
-            # 2. Write the JSON safely
-            if [ -n "$GCP_SERVICE_ACCOUNT_JSON" ]; then
-              cat <<EOF > gcp/plavist-backend-runner-key.json
-            $GCP_SERVICE_ACCOUNT_JSON
-            EOF
-
-              # 3. Fix permissions
+            if [ -d gcp/plavist-backend-runner-key.json ]; then
+              sudo rm -rf gcp/plavist-backend-runner-key.json
+            fi
+            if [ -n "${GCP_SERVICE_ACCOUNT_JSON:-}" ]; then
+              printf '%s' "$GCP_SERVICE_ACCOUNT_JSON" > gcp/plavist-backend-runner-key.json
               sudo chown 1001:1001 gcp/plavist-backend-runner-key.json
               sudo chmod 644 gcp/plavist-backend-runner-key.json
-
-              echo "GCP key written and permissions set."
+              echo "GCP key written from GitHub Secret."
             else
               echo "ERROR: GCP_SERVICE_ACCOUNT_JSON secret is empty!"
               exit 1
             fi
 
-            # Run validation
             bash scripts/ensure-gcp-key.sh
 
-            echo "Building and Starting..."
+            echo "Building and starting..."
             docker compose up -d --build
 
-            echo "Cleaning up..."
+            echo "Cleaning unused Docker images..."
             docker image prune -f
 
             echo "Deployment completed successfully."
+
+      - name: Notify on deploy failure
+        if: failure()
+        continue-on-error: true
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: "Plavist Deploy Failed"
+          to: ${{ secrets.NOTIFY_EMAIL }}
+          from: Plavist CI
+          body: |
+            Deployment failed.
+
+            Repository: ${{ github.repository }}
+            Branch: ${{ github.ref_name }}
+            Commit: ${{ github.sha }}
+
+            Logs:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
