@@ -207,10 +207,16 @@ Use `.env.production.example` as a checklist for EC2 only.
 ```bash
 cd ~/plavist_server
 nano .env
-bash scripts/restart-safe.sh    # validates first, backs up .env, then restarts
+
+# After .env change — pick one:
+bash scripts/restart-safe.sh              # reload .env (recreates container)
+bash scripts/restart-safe.sh --full       # stop completely, then start (brief downtime)
+bash scripts/restart-safe.sh --full --build   # full stop + rebuild image
 ```
 
 Do **not** run bare `docker compose up -d --build` after editing `.env` until validation passes.
+
+**Note:** Logs may show `Could not load /app/.env` — that is normal. Docker injects vars from the host `~/plavist_server/.env` via `env_file`; the file is not copied into the image.
 
 ---
 

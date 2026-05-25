@@ -1,9 +1,28 @@
 #!/usr/bin/env bash
 # Restart API on EC2 only after .env passes validation (avoids 502 from bad env).
+#
+# Usage:
+#   bash scripts/restart-safe.sh           # recreate container with new .env
+#   bash scripts/restart-safe.sh --full    # docker compose down, then up (full stop)
+#   bash scripts/restart-safe.sh --build   # rebuild image + start
+#   bash scripts/restart-safe.sh --full --build
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8001/}"
+
+FULL=false
+BUILD=false
+for arg in "$@"; do
+  case "$arg" in
+    --full) FULL=true ;;
+    --build) BUILD=true ;;
+    *)
+      echo "Unknown option: $arg (try --full and/or --build)"
+      exit 1
+      ;;
+  esac
+done
 
 cd "$APP_DIR"
 
@@ -13,11 +32,16 @@ cp .env ".env.backup.$(date +%Y%m%d_%H%M%S)"
 echo "Validating .env for Docker production..."
 bash scripts/validate-env-host.sh
 
-echo "Restarting container (no rebuild unless you pass --build)..."
-if [ "${1:-}" = "--build" ]; then
-  docker compose up -d --build
+if [ "$FULL" = true ]; then
+  echo "Stopping containers completely (docker compose down)..."
+  docker compose down
+fi
+
+echo "Starting with updated environment..."
+if [ "$BUILD" = true ]; then
+  docker compose up -d --build --force-recreate
 else
-  docker compose up -d
+  docker compose up -d --force-recreate
 fi
 
 for i in $(seq 1 15); do
