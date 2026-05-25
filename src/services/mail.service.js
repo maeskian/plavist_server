@@ -1,177 +1,219 @@
-// Plavist Email Service - Production Ready
-// Uses Brevo API (300 emails/day free tier)
-// Setup: brevo.com → add sender → get API key → add to .env
+// Plavist Email Service — minimal monochrome templates (matches plavist_client)
+// Brevo API: brevo.com → verified sender → BREVO_API_KEY + EMAIL_USER in .env
+
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Your brand colors matching frontend schema
+/** Monochrome palette — plavist_client dark default (no white surfaces) */
 const BRAND = {
-  primary: "#1a1a1a", // Dark primary
-  secondary: "#488cff", // Accent blue (adjust to your primary color)
-  accent: "#f0f0f0", // Light accent
-  success: "#10b981", // Green
-  warning: "#f59e0b", // Orange
-  error: "#ef4444", // Red
-  background: "#f8f9fa", // Light bg
-  text: "#2d3748", // Dark text
-  lightText: "#718096", // Muted text
-  border: "#e2e8f0", // Border color
-  gradient: "linear-gradient(135deg, #1a1a1a 0%, #488cff 100%)",
+  bg: "#0a0a0a",
+  card: "#141414",
+  text: "#f5f5f5",
+  muted: "#a3a3a3",
+  border: "#2a2a2a",
+  surface: "#1c1c1c",
+  button: "#f5f5f5",
+  buttonText: "#0a0a0a",
+  buttonGhost: "#141414",
+  buttonGhostText: "#f5f5f5",
 };
 
-const emailStyles = {
-  container: `
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', sans-serif;
-    max-width: 600px;
-    margin: 0 auto;
-    background-color: ${BRAND.background};
-  `,
-  wrapper: `
-    background-color: #ffffff;
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-    margin: 20px 0;
-  `,
-  header: `
-    background: ${BRAND.gradient};
-    padding: 40px 30px;
-    text-align: center;
-    color: #ffffff;
-  `,
-  headerAlt: `
-    background-color: ${BRAND.primary};
-    padding: 40px 30px;
-    text-align: center;
-    color: #ffffff;
-  `,
-  logo: `
-    max-width: 160px;
-    height: auto;
-    margin-bottom: 16px;
-    display: inline-block;
-  `,
-  content: `
-    padding: 40px 30px;
-    color: ${BRAND.text};
-    line-height: 1.6;
-  `,
-  heading: `
-    font-size: 32px;
-    font-weight: 700;
-    margin: 0 0 12px 0;
-    color: #ffffff;
-    letter-spacing: -0.5px;
-  `,
-  subheading: `
-    font-size: 20px;
-    font-weight: 600;
-    margin: 0 0 16px 0;
-    color: ${BRAND.text};
-    line-height: 1.3;
-  `,
-  paragraph: `
-    font-size: 15px;
-    margin: 12px 0;
-    color: ${BRAND.text};
-    line-height: 1.7;
-  `,
-  button: `
-    display: inline-block;
-    padding: 14px 32px;
-    background: ${BRAND.gradient};
-    color: #ffffff;
-    text-decoration: none;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 16px;
-    margin: 20px 0;
-    transition: all 0.3s ease;
-    border: none;
-    cursor: pointer;
-  `,
-  buttonSecondary: `
-    display: inline-block;
-    padding: 14px 32px;
-    background-color: ${BRAND.accent};
-    color: ${BRAND.primary};
-    text-decoration: none;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 16px;
-    margin: 20px 0;
-    border: 2px solid ${BRAND.border};
-  `,
-  cta: `
-    text-align: center;
-    margin: 30px 0;
-  `,
-  card: `
-    background: linear-gradient(135deg, ${BRAND.accent} 0%, #ffffff 100%);
-    border-left: 4px solid ${BRAND.secondary};
-    padding: 20px;
-    margin: 20px 0;
-    border-radius: 8px;
-  `,
-  statsCard: `
-    background: ${BRAND.accent};
-    border: 1px solid ${BRAND.border};
-    padding: 16px;
-    margin: 12px 0;
-    border-radius: 8px;
-    display: block;
-  `,
-  footer: `
-    background-color: ${BRAND.primary};
-    padding: 30px 30px;
-    text-align: center;
-    color: #999;
-    font-size: 12px;
-    border-top: 1px solid ${BRAND.border};
-  `,
-  footerLink: `
-    color: ${BRAND.secondary};
-    text-decoration: none;
-    font-weight: 500;
-  `,
-  divider: `
-    border: none;
-    border-top: 1px solid ${BRAND.border};
-    margin: 30px 0;
-  `,
-  badge: `
-    display: inline-block;
-    background-color: ${BRAND.secondary};
-    color: #ffffff;
-    padding: 6px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 600;
-    margin-right: 8px;
-  `,
-  badgeSuccess: `
-    display: inline-block;
-    background-color: ${BRAND.success};
-    color: #ffffff;
-    padding: 6px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 600;
-  `,
-  code: `
-    font-family: 'Courier New', monospace;
-    background: ${BRAND.accent};
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 13px;
-  `,
-  listItem: `
-    color: ${BRAND.text};
-    font-size: 14px;
-    line-height: 1.8;
-    margin: 8px 0;
-  `,
-};
+const getFrontendUrl = () =>
+  (process.env.FRONTEND_URL || "https://plavist.com").replace(/\/$/, "");
+
+/** White logo (plavist_client default dark theme) — inlined for email clients */
+let _logoDataUri = null;
+function getLogoDataUri() {
+  if (_logoDataUri) return _logoDataUri;
+  try {
+    const svgPath = join(__dirname, "../../assets/plavist-logo.svg");
+    const svg = readFileSync(svgPath, "utf8").replace(/\s+/g, " ").trim();
+    _logoDataUri = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  } catch {
+    _logoDataUri = `${getFrontendUrl()}/logos/white.svg`;
+  }
+  return _logoDataUri;
+}
+
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const currentYear = () => new Date().getFullYear();
+
+// ============================================================================
+// Layout primitives
+// ============================================================================
+
+function emailHeader() {
+  const logoSrc = getLogoDataUri();
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px 0;">
+      <tr>
+        <td align="left" style="padding:0;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="padding:0 10px 0 0; vertical-align:middle;">
+                <img src="${logoSrc}" alt="" width="28" height="31" style="display:block;border:0;outline:none;" />
+              </td>
+              <td style="vertical-align:middle;">
+                <span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;letter-spacing:-0.02em;color:${BRAND.text};">Plavist</span>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function emailEyebrow(text) {
+  if (!text) return "";
+  return `<p style="margin:0 0 8px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:${BRAND.muted};">${escapeHtml(text)}</p>`;
+}
+
+function emailTitle(text) {
+  return `<h1 style="margin:0 0 20px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;letter-spacing:-0.03em;line-height:1.25;color:${BRAND.text};">${escapeHtml(text)}</h1>`;
+}
+
+function emailParagraph(html) {
+  return `<p style="margin:0 0 16px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:${BRAND.text};">${html}</p>`;
+}
+
+function emailMuted(html) {
+  return `<p style="margin:0 0 16px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:${BRAND.muted};">${html}</p>`;
+}
+
+function emailDivider() {
+  return `<hr style="border:none;border-top:1px solid ${BRAND.border};margin:28px 0;" />`;
+}
+
+function emailButton(href, label, variant = "primary") {
+  const isPrimary = variant === "primary";
+  const bg = isPrimary ? BRAND.button : BRAND.buttonGhost;
+  const color = isPrimary ? BRAND.buttonText : BRAND.buttonGhostText;
+  const border = isPrimary ? "none" : `1px solid ${BRAND.border}`;
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
+      <tr>
+        <td style="border-radius:6px;background:${bg};border:${border};">
+          <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:${color};text-decoration:none;line-height:1;">${escapeHtml(label)}</a>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function emailPanel(innerHtml) {
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;background:${BRAND.surface};border:1px solid ${BRAND.border};border-radius:8px;">
+      <tr>
+        <td style="padding:18px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:${BRAND.text};">
+          ${innerHtml}
+        </td>
+      </tr>
+    </table>`;
+}
+
+function emailList(items, ordered = false) {
+  const tag = ordered ? "ol" : "ul";
+  const lis = items
+    .map(
+      (item) =>
+        `<li style="margin:0 0 8px 0;font-size:14px;line-height:1.55;color:${BRAND.text};">${item}</li>`,
+    )
+    .join("");
+  return `<${tag} style="margin:0 0 16px 0;padding-left:20px;">${lis}</${tag}>`;
+}
+
+function emailMetaTable(rows) {
+  const trs = rows
+    .map(
+      ([label, value], i) => `
+      <tr>
+        <td style="padding:10px 0;${i < rows.length - 1 ? `border-bottom:1px solid ${BRAND.border};` : ""}font-size:11px;font-weight:500;letter-spacing:0.06em;text-transform:uppercase;color:${BRAND.muted};width:40%;">${escapeHtml(label)}</td>
+        <td style="padding:10px 0;${i < rows.length - 1 ? `border-bottom:1px solid ${BRAND.border};` : ""}font-size:14px;font-weight:500;color:${BRAND.text};text-align:right;">${value}</td>
+      </tr>`,
+    )
+    .join("");
+  return emailPanel(
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${trs}</table>`,
+  );
+}
+
+function emailOtpBlock(otp) {
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
+      <tr>
+        <td align="center" style="padding:20px 24px;background:${BRAND.surface};border:1px solid ${BRAND.border};border-radius:8px;">
+          <span style="font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:0.35em;color:${BRAND.text};">${escapeHtml(otp)}</span>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function emailFooter(note = "") {
+  const support = process.env.SUPPORT_EMAIL || "hello@plavist.com";
+  const site = getFrontendUrl();
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:32px;border-top:1px solid ${BRAND.border};">
+      <tr>
+        <td style="padding:24px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:${BRAND.muted};text-align:center;">
+          ${note ? `<p style="margin:0 0 12px 0;">${escapeHtml(note)}</p>` : ""}
+          <p style="margin:0 0 8px 0;">
+            <a href="${site}" style="color:${BRAND.text};text-decoration:none;font-weight:500;">plavist.com</a>
+            &nbsp;&middot;&nbsp;
+            <a href="mailto:${support}" style="color:${BRAND.muted};text-decoration:underline;">${escapeHtml(support)}</a>
+          </p>
+          <p style="margin:0;">&copy; ${currentYear()} Plavist. AI-powered hiring.</p>
+        </td>
+      </tr>
+    </table>`;
+}
+
+/**
+ * @param {{ eyebrow?: string, title: string, bodyHtml: string, footerNote?: string }} opts
+ */
+function emailLayout({ eyebrow, title, bodyHtml, footerNote }) {
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;padding:0;background:${BRAND.bg};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.bg};">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${BRAND.card};border:1px solid ${BRAND.border};border-radius:10px;">
+          <tr>
+            <td style="padding:36px 32px 32px 32px;">
+              ${emailHeader()}
+              ${emailEyebrow(eyebrow)}
+              ${emailTitle(title)}
+              ${bodyHtml}
+              ${emailFooter(footerNote)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+// ============================================================================
+// Brevo transport
+// ============================================================================
 
 const getBrevoApiKey = () => {
   const key = process.env.BREVO_API_KEY?.trim();
@@ -198,7 +240,6 @@ const getSenderEmail = () => {
   return email;
 };
 
-// Core Brevo API sender
 const brevoSend = async ({ to, subject, html, replyTo }) => {
   const apiKey = getBrevoApiKey();
   const senderEmail = getSenderEmail();
@@ -239,7 +280,6 @@ const brevoSend = async ({ to, subject, html, replyTo }) => {
   }
 };
 
-/** Call on startup to surface misconfiguration early. */
 export const assertBrevoConfigured = () => {
   getBrevoApiKey();
   getSenderEmail();
@@ -247,7 +287,7 @@ export const assertBrevoConfigured = () => {
 };
 
 // ============================================================================
-// 1. OTP/EMAIL VERIFICATION (Candidate + Recruiter)
+// 1. OTP / Email verification
 // ============================================================================
 export const sendOtpEmail = async (
   email,
@@ -256,66 +296,37 @@ export const sendOtpEmail = async (
   userType = "candidate",
 ) => {
   const isRecruiter = userType === "recruiter";
+  const greeting = name ? `Hi ${escapeHtml(name)},` : "Hi,";
+  const intro = isRecruiter
+    ? "Use the verification code below to confirm your recruiter account and continue setup."
+    : "Use the verification code below to confirm your email and access your Plavist account.";
+
+  const body = `
+    ${emailParagraph(greeting)}
+    ${emailParagraph(intro)}
+    ${emailOtpBlock(otp)}
+    ${emailMuted("This code expires in <strong>10 minutes</strong>.")}
+    ${emailPanel(
+      "<strong style=\"font-weight:600;\">Security</strong><br /><span style=\"color:" +
+        BRAND.muted +
+        ';">Never share this code. Plavist will never ask for it by phone or chat.</span>',
+    )}
+  `;
 
   await brevoSend({
     to: email,
-    subject: "🔐 Your Plavist Verification Code",
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Email Verification</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">
-              ${isRecruiter ? "Welcome to Plavist - Recruiter" : "Welcome to Plavist"}
-            </p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              ${name ? `Hi ${name},` : "Hi there,"}
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              ${
-                isRecruiter
-                  ? "Welcome to Plavist! 🚀 To verify your recruiter account and start building your talent pipeline, please use the code below:"
-                  : "Welcome to Plavist! 🚀 To verify your email and start your job search journey, please use the code below:"
-              }
-            </p>
-            
-            <div style="${emailStyles.cta}">
-              <div style="display: inline-block; background: ${BRAND.gradient}; padding: 24px 40px; border-radius: 12px; margin: 20px 0;">
-                <span style="font-size: 36px; font-weight: 700; letter-spacing: 6px; color: #ffffff; font-family: 'Courier New', monospace;">
-                  ${otp}
-                </span>
-              </div>
-            </div>
-            
-            <p style="${emailStyles.paragraph}; text-align: center; color: ${BRAND.lightText}; font-size: 13px;">
-              ⏱️ This code expires in <strong>10 minutes</strong>
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 13px;">
-                🔒 <strong>Security Tip:</strong> Never share this code with anyone. Plavist staff will never ask for it.
-              </p>
-            </div>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #999;">© 2026 Plavist • AI-Powered Recruitment</p>
-            <p style="margin: 8px 0 0 0; font-size: 11px; color: #666;">
-              ${isRecruiter ? "Recruiter Portal" : "Candidate Portal"}
-            </p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: "Your Plavist verification code",
+    html: emailLayout({
+      eyebrow: isRecruiter ? "Recruiter account" : "Account verification",
+      title: "Verify your email",
+      bodyHtml: body,
+      footerNote: isRecruiter ? "Recruiter portal" : "Candidate portal",
+    }),
   });
 };
 
 // ============================================================================
-// 2. INTERVIEW INVITATION (Job-Specific)
+// 2. Job-specific interview invitation
 // ============================================================================
 export const sendInterviewInviteEmail = async ({
   to,
@@ -326,153 +337,97 @@ export const sendInterviewInviteEmail = async ({
   scheduledAt,
   jobDescription,
 }) => {
-  const scheduledLine = scheduledAt
-    ? `<p style="${emailStyles.paragraph}"><strong>Scheduled:</strong> ${new Date(scheduledAt).toLocaleString()}</p>`
+  const scheduledBlock = scheduledAt
+    ? emailMetaTable([["Scheduled", escapeHtml(new Date(scheduledAt).toLocaleString())]])
     : "";
 
-  const jobDetails = jobDescription
-    ? `<p style="${emailStyles.paragraph}; font-size: 13px; color: ${BRAND.lightText};">${jobDescription.slice(0, 300)}${jobDescription.length > 300 ? "..." : ""}</p>`
-    : "";
+  const jobSnippet =
+    jobDescription && jobDescription.length > 0
+      ? emailMuted(
+          escapeHtml(
+            jobDescription.slice(0, 280) +
+              (jobDescription.length > 280 ? "…" : ""),
+          ),
+        )
+      : "";
+
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      `You have been shortlisted for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>. The next step is a short AI-powered interview on Plavist.`,
+    )}
+    ${scheduledBlock}
+    ${jobSnippet}
+    ${emailPanel(
+      "<strong style=\"font-weight:600;\">Interview details</strong><br />" +
+        '<span style="color:' +
+        BRAND.muted +
+        ';">Duration about 15–20 minutes · Voice and text · Stable connection recommended</span>',
+    )}
+    ${emailButton(interviewUrl, "Start interview")}
+    ${emailDivider()}
+    ${emailParagraph("<strong>Before you begin</strong>")}
+    ${emailList([
+      "Use a quiet space with a reliable internet connection",
+      "Allow camera and microphone access when prompted",
+      "Keep your resume nearby for reference",
+      "Answer naturally — the AI evaluates clarity and substance",
+    ])}
+    ${emailMuted("Your interview link stays active for <strong>7 days</strong>.")}
+  `;
 
   await brevoSend({
     to,
-    subject: `Interview scheduled for ${jobTitle}`,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">You're Shortlisted!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Next step: AI-Powered Interview</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Congratulations! Your application for <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong> impressed the hiring team. You've been shortlisted for the next round!
-            </p>
-            ${scheduledLine}
-            ${jobDetails}
-            
-            <div style="${emailStyles.card}">
-              <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div>
-                  <p style="margin: 0; color: ${BRAND.text}; font-weight: 600; font-size: 15px;">
-                    ⏱️ 15-20 minute interview
-                  </p>
-                  <p style="margin: 6px 0 0 0; color: ${BRAND.lightText}; font-size: 13px;">
-                    Answer real-time questions • AI-powered evaluation
-                  </p>
-                </div>
-              </div>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${interviewUrl}" style="${emailStyles.button}">
-                Start Interview Now →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <p style="${emailStyles.paragraph}; font-size: 14px; color: ${BRAND.text}; font-weight: 600;">
-              📋 Before You Start:
-            </p>
-            <ul style="margin: 12px 0; padding-left: 20px; color: ${BRAND.text};">
-              <li style="${emailStyles.listItem}">Find a quiet, well-lit space with good internet</li>
-              <li style="${emailStyles.listItem}">Test your camera and microphone beforehand</li>
-              <li style="${emailStyles.listItem}">Allow pop-ups and camera access for the platform</li>
-              <li style="${emailStyles.listItem}">Have a copy of your resume nearby</li>
-            </ul>
-            
-            <div style="${emailStyles.statsCard}">
-              <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">
-                ⏰ Interview link remains active for <strong>7 days</strong> from now
-              </p>
-            </div>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Good luck! We can't wait to hear from you.</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • AI-Powered Recruitment Platform</p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: `Interview invitation — ${jobTitle}`,
+    html: emailLayout({
+      eyebrow: "Interview",
+      title: "You are shortlisted",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 3. GENERAL INTERVIEW INVITATION (Talent Pool Setup)
+// 3. General interview invitation (talent pool)
 // ============================================================================
 export const sendGeneralInterviewInviteEmail = async ({
   to,
   candidateName,
   interviewUrl,
 }) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      "Complete your general assessment interview to join the Plavist talent pool and get matched with roles that fit your profile.",
+    )}
+    ${emailPanel(
+      "<strong style=\"font-weight:600;\">After you pass</strong><br />" +
+        emailList(
+          [
+            "Browse published jobs and apply in one click",
+            "Receive alerts when new roles match your skills",
+            "Access AI mentor feedback on your interviews",
+          ],
+          false,
+        ),
+    )}
+    ${emailButton(interviewUrl, "Start general interview")}
+    ${emailMuted("Takes about 15–20 minutes. Link valid for 7 days.")}
+  `;
+
   await brevoSend({
     to,
-    subject:
-      "🎓 Complete Your Plavist General Interview - Unlock Opportunities",
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome to Plavist!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Complete 1 interview → Get matched with 100+ jobs</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Your profile looks great! To unlock job opportunities and get matched with companies looking for your skills, complete your <strong>General Assessment Interview</strong>.
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <p style="margin: 0 0 12px 0; color: ${BRAND.text}; font-weight: 600; font-size: 15px;">
-                ✨ What This Gets You:
-              </p>
-              <ul style="margin: 0; padding-left: 16px; color: ${BRAND.text}; font-size: 13px;">
-                <li style="margin: 6px 0;">Automatic job matching based on your skills</li>
-                <li style="margin: 6px 0;">One-click apply to relevant positions</li>
-                <li style="margin: 6px 0;">Direct access to companies actively hiring</li>
-                <li style="margin: 6px 0;">AI-powered interview coaching</li>
-              </ul>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${interviewUrl}" style="${emailStyles.button}">
-                Start General Interview →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <div style="background: ${BRAND.accent}; padding: 16px; border-radius: 8px; border-left: 4px solid ${BRAND.success};">
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 14px;">
-                <strong>⏱️ Takes just 15-20 minutes</strong><br>
-                <span style="color: ${BRAND.lightText}; font-size: 13px;">Communication + problem-solving assessment</span>
-              </p>
-            </div>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">This link is valid for 7 days. You can also access it from your dashboard.</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Your AI Career Companion</p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: "Complete your Plavist general interview",
+    html: emailLayout({
+      eyebrow: "Talent pool",
+      title: "General assessment",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 4. INTERVIEW COMPLETED - CANDIDATE
+// 4. Interview completed (candidate)
 // ============================================================================
 export const sendInterviewCompleteEmail = async ({
   to,
@@ -481,273 +436,132 @@ export const sendInterviewCompleteEmail = async ({
   companyName,
   timeTaken,
 }) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      `Thank you for completing your interview for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
+    )}
+    ${emailMetaTable([
+      ["Position", escapeHtml(jobTitle)],
+      ["Company", escapeHtml(companyName)],
+      ["Duration", timeTaken ? `${escapeHtml(String(timeTaken))} min` : "Recorded"],
+    ])}
+    ${emailDivider()}
+    ${emailParagraph("<strong>What happens next</strong>")}
+    ${emailParagraph(
+      "Our AI is analyzing your responses. The hiring team typically reviews results within 24–48 hours. You will be notified by email and in your dashboard when there is an update.",
+    )}
+    ${emailPanel(
+      'If you advance, you will receive next-step instructions here. You can track status anytime in your Plavist dashboard.',
+    )}
+  `;
+
   await brevoSend({
     to,
-    subject: `✅ Your Interview is Complete - Results Coming Soon!`,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Interview Completed!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Thank you for your time</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Thank you for completing your interview for <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong>. Your effort and genuine responses are appreciated! 🙏
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr>
-                  <td style="padding: 10px 0; border-bottom: 1px solid ${BRAND.border};">
-                    <span style="color: ${BRAND.lightText}; font-size: 12px;">INTERVIEW TIME</span>
-                  </td>
-                  <td style="padding: 10px 0; border-bottom: 1px solid ${BRAND.border}; text-align: right;">
-                    <span style="color: ${BRAND.text}; font-weight: 600; font-size: 14px;">${timeTaken ? timeTaken + " min" : "Recorded"}</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 0; border-bottom: 1px solid ${BRAND.border};">
-                    <span style="color: ${BRAND.lightText}; font-size: 12px;">POSITION</span>
-                  </td>
-                  <td style="padding: 10px 0; border-bottom: 1px solid ${BRAND.border}; text-align: right;">
-                    <span style="color: ${BRAND.text}; font-weight: 600; font-size: 14px;">${jobTitle}</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 0;">
-                    <span style="color: ${BRAND.lightText}; font-size: 12px;">COMPANY</span>
-                  </td>
-                  <td style="padding: 10px 0; text-align: right;">
-                    <span style="color: ${BRAND.text}; font-weight: 600; font-size: 14px;">${companyName}</span>
-                  </td>
-                </tr>
-              </table>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <p style="${emailStyles.paragraph}; font-weight: 600; color: ${BRAND.text};">
-              📊 What Happens Next?
-            </p>
-            
-            <div style="background: ${BRAND.accent}; padding: 16px; border-radius: 8px; margin: 16px 0;">
-              <p style="margin: 0 0 10px 0; color: ${BRAND.text}; font-size: 14px;">
-                Our AI system is analyzing your responses and communication style right now. Your comprehensive performance report will be reviewed by the hiring team.
-              </p>
-              <p style="margin: 10px 0 0 0; color: ${BRAND.lightText}; font-size: 13px; font-weight: 500;">
-                ⏰ <strong>Timeline:</strong> Results typically reviewed within 24-48 hours
-              </p>
-            </div>
-            
-            <div style="background: ${BRAND.success}10; border-left: 4px solid ${BRAND.success}; padding: 16px; border-radius: 4px; margin: 16px 0;">
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong>🚀 If selected for the next round:</strong> We'll reach out via email and your Plavist dashboard. Keep an eye on your inbox!
-              </p>
-            </div>
-            
-            <p style="${emailStyles.paragraph}; color: ${BRAND.lightText}; font-size: 12px; text-align: center; margin-top: 20px;">
-              Interview ID: <span style="${emailStyles.code}">${Date.now().toString().slice(-8).toUpperCase()}</span>
-            </p>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">© 2026 Plavist • AI-Powered Recruitment</p>
-            <p style="margin: 8px 0 0 0; font-size: 11px;">
-              Have questions? <a href="mailto:support@plavist.com" style="${emailStyles.footerLink}">Contact Support</a>
-            </p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: `Interview complete — ${jobTitle}`,
+    html: emailLayout({
+      eyebrow: "Interview",
+      title: "Thank you",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 5. AI ANALYSIS READY - CANDIDATE & RECRUITER
+// 5. AI analysis ready
 // ============================================================================
 export const sendAnalysisReadyEmail = async ({
   to,
   userName,
   jobTitle,
   dashboardUrl,
-  userType = "candidate", // "candidate" or "recruiter"
+  userType = "candidate",
 }) => {
   const isRecruiter = userType === "recruiter";
+
+  const intro = isRecruiter
+    ? `AI analysis for <strong>${escapeHtml(jobTitle)}</strong> is ready. Review scores, communication notes, and hiring recommendations.`
+    : "Your interview analysis is ready. View scores, strengths, improvement areas, and mentor-style guidance.";
+
+  const reportBullets = isRecruiter
+    ? [
+        "Overall and dimension scores",
+        "Communication and problem-solving notes",
+        "Hire / no-hire recommendation",
+      ]
+    : [
+        "Score breakdown by dimension",
+        "What went well and what to improve",
+        "Action plan and practice resources",
+      ];
+
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(userName)}</strong>,`)}
+    ${emailParagraph(intro)}
+    ${emailPanel(
+      "<strong style=\"font-weight:600;\">In your report</strong>" + emailList(reportBullets),
+    )}
+    ${emailButton(dashboardUrl, isRecruiter ? "Review analysis" : "View my report")}
+    ${
+      isRecruiter
+        ? emailMuted("Compare candidates side by side from your recruiter dashboard.")
+        : emailMuted("Use the feedback to prepare for your next interview.")
+    }
+  `;
 
   await brevoSend({
     to,
     subject: isRecruiter
-      ? "📊 Candidate AI Analysis Ready - Review Now"
-      : "📊 Your AI Interview Analysis is Ready!",
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">📊 Analysis Ready!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">
-              ${isRecruiter ? "View detailed candidate insights" : "Discover your performance insights"}
-            </p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${userName}</strong>,
-            </p>
-            
-            ${
-              isRecruiter
-                ? `<p style="${emailStyles.paragraph}">
-                  Great news! The AI analysis for the interview on <strong>${jobTitle}</strong> is complete and ready for your review. Get detailed insights on candidate performance, communication skills, and cultural fit.
-                </p>`
-                : `<p style="${emailStyles.paragraph}">
-                  Your AI interview analysis is complete! We've analyzed your communication, technical knowledge, and soft skills. See your detailed performance breakdown and get personalized coaching recommendations.
-                </p>`
-            }
-            
-            <div style="${emailStyles.card}">
-              <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="font-size: 24px;">🤖</span>
-                <div>
-                  <p style="margin: 0; color: ${BRAND.text}; font-weight: 600; font-size: 14px;">
-                    AI-Powered Insights
-                  </p>
-                  <p style="margin: 4px 0 0 0; color: ${BRAND.lightText}; font-size: 12px;">
-                    ${
-                      isRecruiter
-                        ? "Objective scoring • Skill assessment • Recommendation"
-                        : "Communication score • Technical assessment • Career tips"
-                    }
-                  </p>
-                </div>
-              </div>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${dashboardUrl}" style="${emailStyles.button}">
-                ${isRecruiter ? "Review Analysis" : "View My Report"} →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <div style="background: ${BRAND.secondary}10; border-left: 4px solid ${BRAND.secondary}; padding: 16px; border-radius: 4px;">
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 13px; line-height: 1.6;">
-                ${
-                  isRecruiter
-                    ? "📋 <strong>Inside Your Report:</strong> Communication effectiveness • Problem-solving approach • Cultural alignment score • Recommendation"
-                    : "💡 <strong>Inside Your Report:</strong> Detailed performance scores • Strengths & areas for improvement • Personalized coaching tips • Next steps"
-                }
-              </p>
-            </div>
-            
-            ${
-              isRecruiter
-                ? `<div style="margin-top: 20px; padding: 16px; background: ${BRAND.accent}; border-radius: 8px;">
-                  <p style="margin: 0; font-size: 12px; color: ${BRAND.lightText};">
-                    <strong>Pro Tip:</strong> Compare candidates side-by-side to make faster, more data-driven hiring decisions.
-                  </p>
-                </div>`
-                : `<div style="margin-top: 20px; padding: 16px; background: ${BRAND.accent}; border-radius: 8px;">
-                  <p style="margin: 0; font-size: 12px; color: ${BRAND.lightText};">
-                    <strong>Next Step:</strong> Practice with our coaching module to improve weak areas and boost your interview scores.
-                  </p>
-                </div>`
-            }
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">© 2026 Plavist • AI-Powered Recruitment Intelligence</p>
-            <p style="margin: 8px 0 0 0; font-size: 11px;">
-              <a href="mailto:support@plavist.com" style="${emailStyles.footerLink}">Support</a> • 
-              <a href="https://plavist.com" style="${emailStyles.footerLink}">Visit Dashboard</a>
-            </p>
-          </div>
-        </div>
-      </div>
-    `,
+      ? `Candidate analysis ready — ${jobTitle}`
+      : "Your interview analysis is ready",
+    html: emailLayout({
+      eyebrow: "Analysis",
+      title: isRecruiter ? "Review candidate insights" : "Your report is ready",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 6. SIGNUP WELCOME - CANDIDATE
+// 6. Candidate welcome
 // ============================================================================
 export const sendCandidateWelcomeEmail = async ({
   to,
   candidateName,
   verificationUrl,
 }) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      "Welcome to Plavist. We help you practice interviews, apply to roles, and receive structured feedback so you can improve with every round.",
+    )}
+    ${emailParagraph("<strong>Get started</strong>")}
+    ${emailList([
+      "Complete your profile and skills",
+      "Take the general assessment interview",
+      "Browse jobs and apply to matches",
+      "Review AI mentor reports after each interview",
+    ], true)}
+    ${emailButton(verificationUrl, "Go to dashboard")}
+    ${emailDivider()}
+    ${emailMuted(
+      `Questions? Visit <a href="${getFrontendUrl()}/contact-us" style="color:${BRAND.text};font-weight:500;">contact us</a> or reply to this email.`,
+    )}
+  `;
+
   await brevoSend({
     to,
-    subject: "🎉 Welcome to Plavist - Your AI Career Assistant",
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome to Plavist!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Your AI-powered career companion</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Welcome to Plavist! 🎓 We're excited to help you find your next great opportunity. Our AI interview platform makes job hunting faster, smarter, and less stressful.
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <p style="margin: 0 0 12px 0; color: ${BRAND.text}; font-weight: 600; font-size: 15px;">
-                🌟 What You Can Do Now:
-              </p>
-              <ul style="margin: 0; padding-left: 16px; color: ${BRAND.text}; font-size: 13px;">
-                <li style="margin: 8px 0;"><strong>Complete your profile</strong> → Tell us about your skills & experience</li>
-                <li style="margin: 8px 0;"><strong>Take the general interview</strong> → Get matched with relevant jobs</li>
-                <li style="margin: 8px 0;"><strong>Browse job listings</strong> → Find opportunities that fit you</li>
-                <li style="margin: 8px 0;"><strong>AI coaching</strong> → Improve your interview performance</li>
-              </ul>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${verificationUrl}" style="${emailStyles.button}">
-                Complete Your Profile →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <p style="${emailStyles.paragraph}; font-weight: 600; color: ${BRAND.text};">
-              💪 Pro Tips for Success:
-            </p>
-            <div style="background: ${BRAND.accent}; padding: 16px; border-radius: 8px; font-size: 13px; color: ${BRAND.text}; line-height: 1.7;">
-              <p style="margin: 0 0 10px 0;"><strong>1. Be Yourself</strong> — Our AI evaluates authentic communication, not memorized answers</p>
-              <p style="margin: 0 0 10px 0;"><strong>2. Prepare Thoroughly</strong> — Research the role and company before every interview</p>
-              <p style="margin: 0;"><strong>3. Ask Questions</strong> — Showing curiosity impresses both AI and hiring managers</p>
-            </div>
-            
-            <p style="${emailStyles.paragraph}; margin-top: 20px; color: ${BRAND.lightText}; font-size: 13px;">
-              Have questions? Our <a href="https://plavist.com/help" style="color: ${BRAND.secondary}; text-decoration: none;"><strong>help center</strong></a> has detailed guides for getting started.
-            </p>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Welcome aboard! Let's find your next opportunity. 💼</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Career Intelligence Platform</p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: "Welcome to Plavist",
+    html: emailLayout({
+      eyebrow: "Candidate",
+      title: "Welcome aboard",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 7. SIGNUP WELCOME - RECRUITER
+// 7. Recruiter welcome
 // ============================================================================
 export const sendRecruiterWelcomeEmail = async ({
   to,
@@ -755,111 +569,49 @@ export const sendRecruiterWelcomeEmail = async ({
   companyName,
   setupUrl,
 }) => {
+  const companyLine = companyName
+    ? ` for <strong>${escapeHtml(companyName)}</strong>`
+    : "";
+
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(recruiterName)}</strong>,`)}
+    ${emailParagraph(
+      `Welcome to Plavist${companyLine}. Screen candidates, run AI interviews, and review structured reports from one hiring workspace.`,
+    )}
+    ${emailParagraph("<strong>Setup checklist</strong>")}
+    ${emailList(
+      [
+        "Add your company profile and logo",
+        "Publish your first job",
+        "Share applications and interview links with candidates",
+        "Review AI analysis in the recruiter dashboard",
+      ],
+      true,
+    )}
+    ${emailButton(setupUrl, "Set up company")}
+    ${emailDivider()}
+    ${emailParagraph("<strong>Platform capabilities</strong>")}
+    ${emailMetaTable([
+      ["AI screening", "Resume and JD matching"],
+      ["Interviews", "Voice and structured Q&A"],
+      ["Reports", "Scores and recommendations"],
+      ["Talent pool", "Pre-screened candidates"],
+    ])}
+  `;
+
   await brevoSend({
     to,
-    subject: "👋 Welcome to Plavist Recruiter - Build Your Dream Team",
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">Welcome!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">AI-powered hiring made simple</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${recruiterName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Welcome to Plavist Recruiter! 🚀 You now have access to an AI-powered hiring platform that screens, interviews, and evaluates candidates in minutes—not weeks.
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <p style="margin: 0 0 12px 0; color: ${BRAND.text}; font-weight: 600; font-size: 15px;">
-                ⚡ Get Started in 3 Steps:
-              </p>
-              <ol style="margin: 0; padding-left: 20px; color: ${BRAND.text}; font-size: 13px;">
-                <li style="margin: 8px 0;"><strong>Set up your company profile</strong> — Add company details, logo & brand</li>
-                <li style="margin: 8px 0;"><strong>Create your first job posting</strong> — List requirements, interview questions</li>
-                <li style="margin: 8px 0;"><strong>Start receiving applications</strong> — AI interviews candidates automatically</li>
-              </ol>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${setupUrl}" style="${emailStyles.button}">
-                Set Up Your Company →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <p style="${emailStyles.paragraph}; font-weight: 600; color: ${BRAND.text}; margin-bottom: 12px;">
-              💎 Platform Highlights:
-            </p>
-            
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr>
-                <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid ${BRAND.border};">
-                  <span style="font-size: 18px;">⚙️</span>
-                </td>
-                <td style="padding: 12px; border-bottom: 1px solid ${BRAND.border};">
-                  <p style="margin: 0 0 2px 0; color: ${BRAND.text}; font-weight: 600; font-size: 13px;">AI Screening</p>
-                  <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">Auto-qualify candidates based on your criteria</p>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid ${BRAND.border};">
-                  <span style="font-size: 18px;">📊</span>
-                </td>
-                <td style="padding: 12px; border-bottom: 1px solid ${BRAND.border};">
-                  <p style="margin: 0 0 2px 0; color: ${BRAND.text}; font-weight: 600; font-size: 13px;">Instant Reports</p>
-                  <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">Detailed performance analytics & recommendations</p>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid ${BRAND.border};">
-                  <span style="font-size: 18px;">🎓</span>
-                </td>
-                <td style="padding: 12px; border-bottom: 1px solid ${BRAND.border};">
-                  <p style="margin: 0 0 2px 0; color: ${BRAND.text}; font-weight: 600; font-size: 13px;">Talent Pool</p>
-                  <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">Access thousands of pre-screened candidates</p>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding: 12px 12px 12px 0;">
-                  <span style="font-size: 18px;">⏱️</span>
-                </td>
-                <td style="padding: 12px;">
-                  <p style="margin: 0 0 2px 0; color: ${BRAND.text}; font-weight: 600; font-size: 13px;">5x Faster Hiring</p>
-                  <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">Reduce time-to-hire from months to weeks</p>
-                </td>
-              </tr>
-            </table>
-            
-            <div style="margin-top: 20px; padding: 16px; background: ${BRAND.success}10; border-left: 4px solid ${BRAND.success}; border-radius: 4px;">
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong> Limited Time:</strong> Get 30% off your first 3 months. Use code <span style="background: #fff; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HIRING30</span>
-              </p>
-            </div>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Let's build your dream team faster. 🚀</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Hiring Intelligence Platform</p>
-            <p style="margin: 8px 0 0 0; font-size: 11px;">
-              <a href="https://plavist.com/docs" style="${emailStyles.footerLink}">Documentation</a> • 
-              <a href="mailto:support@plavist.com" style="${emailStyles.footerLink}">Support</a>
-            </p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: "Welcome to Plavist Recruiter",
+    html: emailLayout({
+      eyebrow: "Recruiter",
+      title: "Your workspace is ready",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 8. JOB APPLICATION RECEIVED (Candidate)
+// 8. Application received
 // ============================================================================
 export const sendApplicationReceivedEmail = async ({
   to,
@@ -868,85 +620,41 @@ export const sendApplicationReceivedEmail = async ({
   companyName,
   dashboardUrl,
 }) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      `We received your application for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
+    )}
+    ${emailMetaTable([
+      ["Position", escapeHtml(jobTitle)],
+      ["Company", escapeHtml(companyName)],
+    ])}
+    ${emailParagraph("<strong>Next steps</strong>")}
+    ${emailList(
+      [
+        "AI reviews your profile against the role",
+        "If shortlisted, you receive an interview link by email",
+        "Complete the interview and await the hiring decision",
+      ],
+      true,
+    )}
+    ${emailButton(dashboardUrl, "Track application", "secondary")}
+    ${emailMuted("Initial screening usually completes within 24 hours.")}
+  `;
+
   await brevoSend({
     to,
-    subject: `📝 Your Application for ${jobTitle} is Received!`,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">📝 Application Received</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">You're one step closer! 🎯</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              Great! Your application for <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong> has been received and is now being reviewed by our AI screening system.
-            </p>
-            
-            <div style="${emailStyles.card}">
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr>
-                  <td style="padding: 10px 0;">
-                    <span style="color: ${BRAND.text}; font-weight: 600; font-size: 15px;">📍 Position</span>
-                  </td>
-                  <td style="padding: 10px 0; text-align: right;">
-                    <span style="color: ${BRAND.lightText}; font-size: 13px;">${jobTitle}</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 0;">
-                    <span style="color: ${BRAND.text}; font-weight: 600; font-size: 15px;">🏢 Company</span>
-                  </td>
-                  <td style="padding: 10px 0; text-align: right;">
-                    <span style="color: ${BRAND.lightText}; font-size: 13px;">${companyName}</span>
-                  </td>
-                </tr>
-              </table>
-            </div>
-            
-            <p style="${emailStyles.paragraph}; font-weight: 600; color: ${BRAND.text}; margin-bottom: 12px;">
-              📊 What's Next?
-            </p>
-            <div style="background: ${BRAND.accent}; padding: 16px; border-radius: 8px; border-left: 4px solid ${BRAND.secondary};">
-              <p style="margin: 0 0 8px 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong>Step 1:</strong> Our AI reviews your qualifications
-              </p>
-              <p style="margin: 0 0 8px 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong>Step 2:</strong> If selected, you'll get an interview link via email
-              </p>
-              <p style="margin: 0; color: ${BRAND.text}; font-size: 13px;">
-                <strong>Step 3:</strong> Complete the interview and await results
-              </p>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${dashboardUrl}" style="${emailStyles.buttonSecondary}">
-                Track Status in Dashboard
-              </a>
-            </div>
-            
-            <p style="${emailStyles.paragraph}; color: ${BRAND.lightText}; font-size: 12px; text-align: center; margin-top: 20px;">
-              ⏰ Initial screening typically completes within 24 hours
-            </p>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Good luck with your application! 🍀</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Career Platform</p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: `Application received — ${jobTitle}`,
+    html: emailLayout({
+      eyebrow: "Application",
+      title: "Application submitted",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// 9. OFFER / HIRE NOTIFICATION (Candidate & Recruiter)
+// 9. Offer / hire notification
 // ============================================================================
 export const sendOfferEmail = async ({
   to,
@@ -955,102 +663,64 @@ export const sendOfferEmail = async ({
   companyName,
   offerUrl,
 }) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(
+      `Congratulations. <strong>${escapeHtml(companyName)}</strong> would like to offer you the role of <strong>${escapeHtml(jobTitle)}</strong>.`,
+    )}
+    ${emailPanel(
+      "Review the offer details, terms, and onboarding steps in your Plavist dashboard.",
+    )}
+    ${emailButton(offerUrl, "Review offer")}
+    ${emailDivider()}
+    ${emailParagraph("<strong>Typical next steps</strong>")}
+    ${emailList(
+      [
+        "Review compensation and role details",
+        "Sign required agreements",
+        "Complete onboarding tasks",
+        "Coordinate your start date with the team",
+      ],
+      true,
+    )}
+    ${emailMuted("Reach out to the hiring team if you have any questions.")}
+  `;
+
   await brevoSend({
     to,
-    subject: `Congratulations! You're hired for ${jobTitle}`,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.header}">
-            <h1 style="${emailStyles.heading}">We Want You!</h1>
-            <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">Official job offer inside</p>
-          </div>
-          
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">
-              Hi <strong>${candidateName}</strong>,
-            </p>
-            
-            <p style="${emailStyles.paragraph}">
-              <strong style="color: ${BRAND.success}; font-size: 18px;">Congratulations!</strong> 🎊 We're thrilled to extend you a formal job offer for the position of <strong style="color: ${BRAND.secondary};">${jobTitle}</strong> at <strong>${companyName}</strong>.
-            </p>
-            
-            <div style="${emailStyles.card}" style="border-left: 4px solid ${BRAND.success};">
-              <p style="margin: 0; color: ${BRAND.success}; font-weight: 700; font-size: 16px;">
-                ✨ YOU'RE HIRED!
-              </p>
-            </div>
-            
-            <div style="${emailStyles.cta}">
-              <a href="${offerUrl}" style="${emailStyles.button}">
-                Review & Accept Offer →
-              </a>
-            </div>
-            
-            <hr style="${emailStyles.divider}">
-            
-            <p style="${emailStyles.paragraph}; font-weight: 600; color: ${BRAND.text}; margin-bottom: 12px;">
-              📋 Next Steps:
-            </p>
-            <ol style="margin: 0; padding-left: 20px; color: ${BRAND.text}; font-size: 13px;">
-              <li style="margin: 8px 0;">Review the complete offer details</li>
-              <li style="margin: 8px 0;">Sign the employment agreement</li>
-              <li style="margin: 8px 0;">Complete onboarding checklist</li>
-              <li style="margin: 8px 0;">Connect with your new team!</li>
-            </ol>
-            
-            <div style="margin-top: 20px; padding: 16px; background: ${BRAND.accent}; border-radius: 8px; border: 1px solid ${BRAND.border};">
-              <p style="margin: 0; color: ${BRAND.lightText}; font-size: 12px;">
-                <strong>Questions?</strong> Please don't hesitate to reach out to the hiring team. They're excited to have you on board!
-              </p>
-            </div>
-          </div>
-          
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #ccc;">Welcome to the team!</p>
-            <p style="margin: 8px 0 0 0; color: #999;">© 2026 Plavist • Career Platform</p>
-          </div>
-        </div>
-      </div>
-    `,
+    subject: `Offer — ${jobTitle} at ${companyName}`,
+    html: emailLayout({
+      eyebrow: "Offer",
+      title: "Congratulations",
+      bodyHtml: body,
+    }),
   });
 };
 
 // ============================================================================
-// FLOW EMAILS — general/skill pass-fail, job match, rejection report
+// Flow emails (pass / fail / match / rejection)
 // ============================================================================
 
 const simpleEmail = async ({
   to,
   subject,
-  heading,
-  body,
+  eyebrow,
+  title,
+  bodyHtml,
   ctaUrl,
   ctaLabel,
+  footerNote,
 }) => {
+  const cta = ctaUrl ? emailButton(ctaUrl, ctaLabel || "Continue") : "";
   await brevoSend({
     to,
     subject,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.headerAlt}">
-            <h1 style="${emailStyles.heading}">${heading}</h1>
-          </div>
-          <div style="${emailStyles.content}">
-            ${body}
-            ${
-              ctaUrl
-                ? `<div style="${emailStyles.cta}"><a href="${ctaUrl}" style="${emailStyles.button}">${ctaLabel || "Continue"}</a></div>`
-                : ""
-            }
-          </div>
-          <div style="${emailStyles.footer}">
-            <p style="margin: 0; color: #999;">Plavist</p>
-          </div>
-        </div>
-      </div>
-    `,
+    html: emailLayout({
+      eyebrow,
+      title,
+      bodyHtml: bodyHtml + cta,
+      footerNote,
+    }),
   });
 };
 
@@ -1061,9 +731,12 @@ export const sendGeneralPassEmail = async ({
 }) =>
   simpleEmail({
     to,
-    subject: "General interview passed — skill interview unlocked",
-    heading: "Great job!",
-    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you passed the general interview. Your communication and clarity met our bar. Start your skill-based interview next.</p>`,
+    subject: "General interview passed",
+    eyebrow: "Assessment",
+    title: "You passed the general interview",
+    bodyHtml: emailParagraph(
+      `Hi <strong>${escapeHtml(candidateName)}</strong>, you met our communication bar. Continue with your skill-based interview next.`,
+    ),
     ctaUrl: skillInterviewUrl,
     ctaLabel: "Start skill interview",
   });
@@ -1071,18 +744,28 @@ export const sendGeneralPassEmail = async ({
 export const sendGeneralFailEmail = async ({ to, candidateName }) =>
   simpleEmail({
     to,
-    subject: "General interview — try again in 3 days",
-    heading: "Keep going",
-    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you did not pass this round. Review your answers and retry in <strong>3 days</strong>. We encourage you to practice clarity and confidence.</p>`,
+    subject: "General interview — retry in 3 days",
+    eyebrow: "Assessment",
+    title: "Not passed this round",
+    bodyHtml:
+      emailParagraph(
+        `Hi <strong>${escapeHtml(candidateName)}</strong>, you did not pass the general interview this time.`,
+      ) +
+      emailMuted(
+        "You may retry in <strong>3 days</strong>. Focus on clear, structured answers and confidence.",
+      ),
   });
 
 export const sendSkillPassEmail = async ({ to, candidateName }) =>
   simpleEmail({
     to,
-    subject: "Welcome to the Plavist talent pool",
-    heading: "You're in the talent pool",
-    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you passed the skill interview. You can now browse published jobs and apply. We'll email you when new roles match your skills.</p>`,
-    ctaUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/jobs`,
+    subject: "Welcome to the talent pool",
+    eyebrow: "Talent pool",
+    title: "You are in the talent pool",
+    bodyHtml: emailParagraph(
+      `Hi <strong>${escapeHtml(candidateName)}</strong>, you passed the skill interview. Browse published jobs and apply; we will email you when new roles match your skills.`,
+    ),
+    ctaUrl: `${getFrontendUrl()}/browse-jobs`,
     ctaLabel: "Browse jobs",
   });
 
@@ -1090,8 +773,15 @@ export const sendSkillFailEmail = async ({ to, candidateName }) =>
   simpleEmail({
     to,
     subject: "Skill interview — retry in 7 days",
-    heading: "Almost there",
-    body: `<p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>, you did not pass the skill interview this time. Retry in <strong>7 days</strong> after more practice on your core skills.</p>`,
+    eyebrow: "Assessment",
+    title: "Not passed this round",
+    bodyHtml:
+      emailParagraph(
+        `Hi <strong>${escapeHtml(candidateName)}</strong>, you did not pass the skill interview this time.`,
+      ) +
+      emailMuted(
+        "You may retry in <strong>7 days</strong> after additional practice on your core skills.",
+      ),
   });
 
 export const sendNewJobMatchEmail = async ({
@@ -1104,8 +794,17 @@ export const sendNewJobMatchEmail = async ({
   simpleEmail({
     to,
     subject: `New job match: ${jobTitle}`,
-    heading: "New opportunity",
-    body: `<p style="${emailStyles.paragraph}"><strong>${companyName}</strong> posted <strong>${jobTitle}</strong>. Matching skills: ${matchingSkills.join(", ") || "see listing"}.</p>`,
+    eyebrow: "Job alert",
+    title: "New opportunity",
+    bodyHtml:
+      emailParagraph(
+        `<strong>${escapeHtml(companyName)}</strong> posted <strong>${escapeHtml(jobTitle)}</strong>.`,
+      ) +
+      (matchingSkills.length
+        ? emailMuted(
+            `Matching skills: ${escapeHtml(matchingSkills.join(", "))}.`,
+          )
+        : ""),
     ctaUrl: jobUrl,
     ctaLabel: "View job",
   });
@@ -1116,32 +815,27 @@ export const sendRejectionWithReportEmail = async ({
   jobTitle,
   reportUrl,
   summary,
-}) =>
-  brevoSend({
-    to,
-    subject: `Interview feedback for ${jobTitle}`,
-    html: `
-      <div style="${emailStyles.container}">
-        <div style="${emailStyles.wrapper}">
-          <div style="${emailStyles.headerAlt}">
-            <h1 style="${emailStyles.heading}">Interview feedback</h1>
-          </div>
-          <div style="${emailStyles.content}">
-            <p style="${emailStyles.paragraph}">Hi <strong>${candidateName}</strong>,</p>
-            <p style="${emailStyles.paragraph}">${summary}</p>
-            <p style="${emailStyles.paragraph}">View your detailed AI analysis report for constructive feedback.</p>
-            <div style="${emailStyles.cta}">
-              <a href="${reportUrl}" style="${emailStyles.button}">View analysis report</a>
-            </div>
-          </div>
-        </div>
-      </div>
-    `,
-  });
+}) => {
+  const body = `
+    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
+    ${emailParagraph(escapeHtml(summary))}
+    ${emailParagraph(
+      `Your detailed feedback report for <strong>${escapeHtml(jobTitle)}</strong> is available. Use it to understand gaps and prepare for future interviews.`,
+    )}
+    ${emailButton(reportUrl, "View analysis report")}
+  `;
 
-// ============================================================================
-// Export all functions for use in backend routes
-// ============================================================================
+  await brevoSend({
+    to,
+    subject: `Interview feedback — ${jobTitle}`,
+    html: emailLayout({
+      eyebrow: "Feedback",
+      title: "Interview update",
+      bodyHtml: body,
+    }),
+  });
+};
+
 export default {
   sendOtpEmail,
   sendInterviewInviteEmail,
