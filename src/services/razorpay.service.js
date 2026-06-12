@@ -210,7 +210,9 @@ export const createAnalysisUnlockOrder = async ({
   const pricingKey =
     paymentType === "general_analysis_unlock"
       ? "generalAnalysisUnlock"
-      : "skillAnalysisUnlock";
+      : paymentType === "job_analysis_unlock"
+        ? "jobAnalysisUnlock"
+        : "skillAnalysisUnlock";
   const { pricePaise } = CANDIDATE_PAYMENTS[pricingKey];
   return createRazorpayOrder({
     amountPaise: pricePaise,

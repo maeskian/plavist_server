@@ -37,6 +37,7 @@ export const handleJobInterviewDecision = async ({
 
   if (passed) {
     application.status = "accepted";
+    application.rejectedAt = null;
     await application.save();
 
     try {
@@ -52,6 +53,7 @@ export const handleJobInterviewDecision = async ({
     }
   } else {
     application.status = "rejected";
+    application.rejectedAt = new Date();
     application.aiFinalInterviewAnalysis = {
       ...application.aiFinalInterviewAnalysis,
       aiRejectionReason:

@@ -15,6 +15,7 @@ import {
 } from "../../services/razorpay.service.js";
 import Interview from "../../models/Interview.js";
 import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
+import { getAnalysisUnlockMeta } from "../../helpers/mentorAnalysis.constants.js";
 
 export const getSkillRetryPricing = async (req, res) => {
   return sendSuccessRes(res, 200, "Skill retry pricing", {
@@ -33,18 +34,24 @@ export const createSkillRetryOrderHandler = async (req, res) => {
 
     const lastSkill =
       candidate.skillInterviews?.[candidate.skillInterviews.length - 1];
-    const needsRetry =
-      lastSkill?.status === "failed" ||
-      candidate.skillRetryCredits > 0;
+    const needsRetry = lastSkill?.status === "failed";
 
-    if (!needsRetry && candidate.profileStatus === "TALENT_POOL_READY") {
+    if (!needsRetry) {
       return sendErrorRes(
         res,
         400,
         null,
-        "Paid retry is only available after a failed skill interview.",
+        "Skill interview retries are free now. Start the retry after the preparation window ends.",
       );
     }
+
+    // No money should be taken from the candidate for retries.
+    return sendErrorRes(
+      res,
+      400,
+      null,
+      "Skill interview retries are free now. Start the retry after the preparation window ends.",
+    );
 
     const order = await createSkillRetryOrder({
       candidateId: candidate._id,
@@ -87,18 +94,24 @@ export const createGeneralRetryOrderHandler = async (req, res) => {
       return sendErrorRes(res, 404, null, "Candidate profile not found");
     }
 
-    const needsRetry =
-      candidate.generalInterview?.status === "failed" ||
-      (candidate.generalRetryCredits || 0) > 0;
+    const needsRetry = candidate.generalInterview?.status === "failed";
 
     if (!needsRetry) {
       return sendErrorRes(
         res,
         400,
         null,
-        "Paid retry is only available after a failed general interview.",
+        "General interview retries are free now. Start the retry after the preparation window ends.",
       );
     }
+
+    // No money should be taken from the candidate for retries.
+    return sendErrorRes(
+      res,
+      400,
+      null,
+      "General interview retries are free now. Start the retry after the preparation window ends.",
+    );
 
     const order = await createGeneralRetryOrder({
       candidateId: candidate._id,
@@ -291,20 +304,16 @@ export const getAnalysisUnlockPricing = async (req, res) => {
       });
     }
 
-    const pricingKey =
-      interview.interviewType === "general"
-        ? "generalAnalysisUnlock"
-        : "skillAnalysisUnlock";
+    const { pricingKey, paymentType } = getAnalysisUnlockMeta(
+      interview.interviewType,
+    );
 
     return sendSuccessRes(res, 200, "Analysis unlock pricing", {
       ...CANDIDATE_PAYMENTS[pricingKey],
       currency: "INR",
       razorpayKeyId: getRazorpayKeyId(),
       interviewId,
-      paymentType:
-        interview.interviewType === "general"
-          ? "general_analysis_unlock"
-          : "skill_analysis_unlock",
+      paymentType,
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to fetch pricing");
@@ -343,15 +352,9 @@ export const createAnalysisUnlockOrderHandler = async (req, res) => {
       return sendErrorRes(res, 400, null, "This analysis is free — no payment needed");
     }
 
-    const paymentType =
-      interview.interviewType === "general"
-        ? "general_analysis_unlock"
-        : "skill_analysis_unlock";
-
-    const pricingKey =
-      interview.interviewType === "general"
-        ? "generalAnalysisUnlock"
-        : "skillAnalysisUnlock";
+    const { pricingKey, paymentType } = getAnalysisUnlockMeta(
+      interview.interviewType,
+    );
 
     const order = await createAnalysisUnlockOrder({
       candidateId: candidate._id,
@@ -414,7 +417,13 @@ export const verifyAnalysisUnlockPayment = async (req, res) => {
     const payment = await Payment.findOne({
       razorpayOrderId: razorpay_order_id,
       userId: req.user.id,
-      type: { $in: ["general_analysis_unlock", "skill_analysis_unlock"] },
+      type: {
+        $in: [
+          "general_analysis_unlock",
+          "skill_analysis_unlock",
+          "job_analysis_unlock",
+        ],
+      },
       "metadata.interviewId": interviewId,
     });
 
@@ -496,7 +505,8 @@ export const razorpayWebhook = async (req, res) => {
       if (
         interviewId &&
         (existing.type === "general_analysis_unlock" ||
-          existing.type === "skill_analysis_unlock")
+          existing.type === "skill_analysis_unlock" ||
+          existing.type === "job_analysis_unlock")
       ) {
         await Interview.findByIdAndUpdate(interviewId, {
           $set: {

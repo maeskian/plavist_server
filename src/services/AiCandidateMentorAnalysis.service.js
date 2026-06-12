@@ -1,5 +1,7 @@
-import { geminiGenerateJsonWithGrounding } from "./vertexGemini.service.js";
+import { geminiGenerateJson } from "./vertexGemini.service.js";
+import { normalizeMentorReportData } from "../utils/mentorReportNormalize.utils.js";
 import { VERTEX_ANALYSIS_MODEL } from "../config/vertexModels.config.js";
+import { MENTOR_UNLOCK_PRICES_INR } from "../helpers/mentorAnalysis.constants.js";
 
 const INTERVIEW_TYPE_LABELS = {
   general: "General Skills Interview",
@@ -46,9 +48,14 @@ FULL INTERVIEW TRANSCRIPT:
 ${transcript}
 
 Write a deep, personalized mentor analysis worth paying for. Be specific — quote or paraphrase what the candidate actually said.
-Use Google Search to find REAL, mostly FREE learning resources (official docs, YouTube tutorials, free courses, articles) for each weakness area.
+Include REAL, mostly FREE learning resources (official docs, YouTube, free courses, reputable articles) with valid https URLs.
 
 ${hideOutcome ? "Do NOT mention pass/fail, hiring decision, or whether they got the job. Frame this as personalized feedback to help them grow." : "You may reference their performance level but focus on coaching, not rejection."}
+
+CRITICAL JSON RULES:
+- Return ONE JSON object only (no markdown fences).
+- Use double quotes for all keys and string values.
+- learningResources, whatWentWell, areasToImprove, actionPlan, questionByQuestion, highlights, practicePrompts, interviewTips MUST be JSON arrays — never stringify an array into a single string field.
 
 Return ONLY valid JSON:
 {
@@ -81,14 +88,16 @@ Return ONLY valid JSON:
   "interviewTips": ["5 specific tips based on THIS interview performance"]
 }`;
 
-  return geminiGenerateJsonWithGrounding({
+  const raw = await geminiGenerateJson({
     userPrompt: prompt,
     systemInstruction:
-      "Return ONLY valid JSON. learningResources must use real URLs from web search. Prefer free resources.",
+      "Return ONLY valid JSON. learningResources must be an array of objects with real https URLs. Prefer free resources.",
     model: VERTEX_ANALYSIS_MODEL,
     temperature: 0.35,
     maxOutputTokens: 8192,
   });
+
+  return normalizeMentorReportData(raw);
 };
 
 /** Business rules for whether and how to generate mentor analysis. */
@@ -101,15 +110,15 @@ export const getMentorAnalysisPolicy = ({
     case "general":
       return {
         shouldGenerate: true,
-        unlockPriceInr: 20,
-        requiresPayment: true,
+        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.general,
+        requiresPayment: false,
         hideOutcome: false,
-        isUnlocked: false,
+        isUnlocked: true,
       };
     case "skill_based":
       return {
         shouldGenerate: true,
-        unlockPriceInr: 50,
+        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.skill_based,
         requiresPayment: true,
         hideOutcome: false,
         isUnlocked: false,
@@ -120,10 +129,10 @@ export const getMentorAnalysisPolicy = ({
       }
       return {
         shouldGenerate: true,
-        unlockPriceInr: 0,
-        requiresPayment: false,
+        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.job_specific,
+        requiresPayment: true,
         hideOutcome: true,
-        isUnlocked: true,
+        isUnlocked: false,
       };
     default:
       return { shouldGenerate: false };

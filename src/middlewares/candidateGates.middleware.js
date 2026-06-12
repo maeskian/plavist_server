@@ -75,7 +75,7 @@ export const requireGeneralPassed = async (req, res, next) => {
           res,
           403,
           null,
-          "General interview retry is available after the cooldown period (3 days).",
+          "General interview retry is available after the 1-week preparation window.",
         );
       }
       return sendErrorRes(

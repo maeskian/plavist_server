@@ -22,6 +22,7 @@ const paymentSchema = new Schema(
         "general_interview_retry",
         "general_analysis_unlock",
         "skill_analysis_unlock",
+        "job_analysis_unlock",
         "subscription_upgrade",
         "subscription_renewal",
       ],

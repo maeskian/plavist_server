@@ -64,14 +64,30 @@ const applyToJob = async (req, res) => {
     const existing = await Application.findOne({
       jobId: existingJob._id,
       applicantEmail: candidate.contactEmail?.toLowerCase(),
-    });
+    }).sort({ updatedAt: -1 });
     if (existing) {
-      return sendErrorRes(
-        res,
-        409,
-        null,
-        "You have already applied for this job",
-      );
+      // Re-apply cooldown (per job):
+      // - If they applied before, block re-application for 30 days.
+      // - If they were rejected in the job-specific interview, start the 30-day timer from `rejectedAt`.
+      // - Otherwise start from `createdAt`.
+      const baseDate = existing.rejectedAt || existing.createdAt || new Date();
+      const reapplyEligibleAt = new Date(baseDate);
+      reapplyEligibleAt.setDate(reapplyEligibleAt.getDate() + 30);
+
+      if (new Date() < reapplyEligibleAt) {
+        const daysLeft = Math.ceil(
+          (reapplyEligibleAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24),
+        );
+        return sendErrorRes(
+          res,
+          403,
+          null,
+          `You can re-apply for this job in ${daysLeft} day${
+            daysLeft === 1 ? "" : "s"
+          }.`,
+        );
+      }
+      // Allowed: continue and create a new application.
     }
 
     const resumeRef = getUploadedFileRef(req.file);

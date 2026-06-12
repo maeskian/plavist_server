@@ -744,7 +744,7 @@ export const sendGeneralPassEmail = async ({
 export const sendGeneralFailEmail = async ({ to, candidateName }) =>
   simpleEmail({
     to,
-    subject: "General interview — retry in 3 days",
+    subject: "General interview — retry in 1 week",
     eyebrow: "Assessment",
     title: "Not passed this round",
     bodyHtml:
@@ -752,7 +752,7 @@ export const sendGeneralFailEmail = async ({ to, candidateName }) =>
         `Hi <strong>${escapeHtml(candidateName)}</strong>, you did not pass the general interview this time.`,
       ) +
       emailMuted(
-        "You may retry in <strong>3 days</strong>. Focus on clear, structured answers and confidence.",
+        "You may retry in <strong>1 week</strong>. Focus on clear, structured answers and confidence.",
       ),
   });
 
@@ -772,7 +772,7 @@ export const sendSkillPassEmail = async ({ to, candidateName }) =>
 export const sendSkillFailEmail = async ({ to, candidateName }) =>
   simpleEmail({
     to,
-    subject: "Skill interview — retry in 7 days",
+    subject: "Skill interview — retry in 3 weeks",
     eyebrow: "Assessment",
     title: "Not passed this round",
     bodyHtml:
@@ -780,7 +780,7 @@ export const sendSkillFailEmail = async ({ to, candidateName }) =>
         `Hi <strong>${escapeHtml(candidateName)}</strong>, you did not pass the skill interview this time.`,
       ) +
       emailMuted(
-        "You may retry in <strong>7 days</strong> after additional practice on your core skills.",
+        "You may retry in <strong>3 weeks</strong> after additional practice on your core skills.",
       ),
   });
 

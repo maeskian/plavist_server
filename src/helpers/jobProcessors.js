@@ -34,6 +34,107 @@ import {
   JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
 
+/** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
+export async function deriveInterviewPassOutcome(interview) {
+  const overallScore = interview.aiAnalysis?.overallScore ?? 0;
+
+  if (interview.interviewType === "general") {
+    return {
+      passed: overallScore >= GENERAL_PASS_SCORE,
+      overallScore,
+    };
+  }
+
+  if (interview.interviewType === "skill_based") {
+    const techScore =
+      interview.aiAnalysis?.technicalScore ?? overallScore;
+    return {
+      passed: techScore >= SKILL_PASS_TECH_SCORE,
+      overallScore: techScore,
+    };
+  }
+
+  if (interview.interviewType === "job_specific") {
+    let resumeMatch = 0;
+    if (interview.applicationId) {
+      const application = await Application.findById(interview.applicationId);
+      resumeMatch = application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
+    }
+    const passed =
+      overallScore >= JOB_PASS_SCORE && resumeMatch >= JOB_PASS_RESUME_MATCH;
+    return { passed, overallScore };
+  }
+
+  return { passed: false, overallScore };
+}
+
+/**
+ * Ensure mentor analysis exists or is being generated for an analyzed interview.
+ * Returns true if generation was kicked off.
+ */
+export async function ensureCandidateMentorAnalysis(interview) {
+  const mentorStatus = interview.candidateMentorAnalysis?.status;
+
+  if (mentorStatus === "pending" || mentorStatus === "processing") {
+    return false;
+  }
+
+  if (mentorStatus === "ready" || mentorStatus === "skipped") {
+    return false;
+  }
+
+  if (interview.status === "completed") {
+    processFinalAnalysis({ interviewId: interview._id.toString() }).catch(
+      (err) =>
+        console.error(
+          `[MentorAnalysis] Backfill final analysis ${interview._id}:`,
+          err.message,
+        ),
+    );
+    return true;
+  }
+
+  if (interview.status !== "analyzed") {
+    return false;
+  }
+
+  const outcome = await deriveInterviewPassOutcome(interview);
+  const policy = getMentorAnalysisPolicy({
+    interviewType: interview.interviewType,
+    passed: outcome.passed,
+    overallScore: outcome.overallScore,
+  });
+
+  if (!policy.shouldGenerate) {
+    await Interview.findByIdAndUpdate(interview._id, {
+      $set: { "candidateMentorAnalysis.status": "skipped" },
+    });
+    return false;
+  }
+
+  await Interview.findByIdAndUpdate(interview._id, {
+    $set: {
+      "candidateMentorAnalysis.status": "pending",
+      "candidateMentorAnalysis.unlockPriceInr": policy.unlockPriceInr,
+      "candidateMentorAnalysis.requiresPayment": policy.requiresPayment,
+      "candidateMentorAnalysis.isUnlocked": policy.isUnlocked,
+      "candidateMentorAnalysis.hideOutcome": policy.hideOutcome,
+    },
+  });
+
+  processCandidateMentorAnalysis({
+    interviewId: interview._id.toString(),
+    passed: outcome.passed,
+    overallScore: outcome.overallScore,
+  }).catch((err) =>
+    console.error(
+      `[MentorAnalysis] Backfill mentor ${interview._id}:`,
+      err.message,
+    ),
+  );
+  return true;
+}
+
 export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   const logPrefix = `[JobProcessor] resume ${applicationId}`;
   try {
@@ -262,34 +363,39 @@ export async function processFinalAnalysis({ interviewId }) {
       return;
     }
 
-    if (interview.interviewType === "job_specific" && interview.applicationId) {
-      const application = await Application.findById(interview.applicationId);
+    if (interview.interviewType === "job_specific") {
+      const application = interview.applicationId
+        ? await Application.findById(interview.applicationId)
+        : null;
       const resumeMatch =
         application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
       const passed =
         (analysisData.overallScore || 0) >= JOB_PASS_SCORE &&
         resumeMatch >= JOB_PASS_RESUME_MATCH;
 
-      await Application.findByIdAndUpdate(interview.applicationId, {
-        $set: {
-          status: "ai_interview_complete",
-          "aiFinalInterviewAnalysis.matchScore":
-            analysisData.matchScore || analysisData.overallScore,
-          "aiFinalInterviewAnalysis.summary": analysisData.summary,
-          "aiFinalInterviewAnalysis.strengths": analysisData.strengths || [],
-          "aiFinalInterviewAnalysis.weaknesses": analysisData.weaknesses || [],
-          "aiFinalInterviewAnalysis.analyzedAt": new Date(),
-          "aiFinalInterviewAnalysis.recommendation":
-            analysisData.recommendation,
-        },
-      });
+      if (application) {
+        await Application.findByIdAndUpdate(interview.applicationId, {
+          $set: {
+            status: "ai_interview_complete",
+            "aiFinalInterviewAnalysis.matchScore":
+              analysisData.matchScore || analysisData.overallScore,
+            "aiFinalInterviewAnalysis.summary": analysisData.summary,
+            "aiFinalInterviewAnalysis.strengths": analysisData.strengths || [],
+            "aiFinalInterviewAnalysis.weaknesses":
+              analysisData.weaknesses || [],
+            "aiFinalInterviewAnalysis.analyzedAt": new Date(),
+            "aiFinalInterviewAnalysis.recommendation":
+              analysisData.recommendation,
+          },
+        });
 
-      await handleJobInterviewDecision({
-        applicationId: interview.applicationId,
-        interviewId: interview._id,
-        overallScore: analysisData.overallScore || 0,
-        summary: analysisData.summary,
-      });
+        await handleJobInterviewDecision({
+          applicationId: interview.applicationId,
+          interviewId: interview._id,
+          overallScore: analysisData.overallScore || 0,
+          summary: analysisData.summary,
+        });
+      }
 
       await enqueueCandidateMentorAnalysis({
         interviewId: interview._id.toString(),
@@ -297,6 +403,7 @@ export async function processFinalAnalysis({ interviewId }) {
         passed,
         overallScore: analysisData.overallScore || 0,
       });
+      return;
     }
   } catch (error) {
     console.error("[JobProcessor] Final analysis error:", error);

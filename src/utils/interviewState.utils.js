@@ -72,6 +72,29 @@ export const isDuplicateQuestion = (newQuestion, previousQuestions, threshold = 
 };
 
 /**
+ * All AI-spoken lines used for in-session duplicate detection (main + follow-ups).
+ */
+export const extractAskedQuestionsForDedup = (messages = []) => {
+  return messages
+    .filter(
+      (m) =>
+        m.role === "ai" &&
+        (m.type === "question" || m.type === "followup") &&
+        m.content,
+    )
+    .map((m) => m.content);
+};
+
+/**
+ * Main questions only — for LLM "already asked" context.
+ */
+export const extractMainQuestionTexts = (messages = []) => {
+  return messages
+    .filter((m) => m.role === "ai" && m.type === "question" && m.content)
+    .map((m) => m.content);
+};
+
+/**
  * Parse conversation into structured interview state.
  */
 export const parseInterviewState = (messages = []) => {

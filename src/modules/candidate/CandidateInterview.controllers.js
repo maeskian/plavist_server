@@ -1,6 +1,8 @@
 import Candidate from "../../models/Candidate.js";
 import Interview from "../../models/Interview.js";
 import InterviewConversation from "../../models/InterviewConversation.js";
+import { ensureCandidateMentorAnalysis } from "../../helpers/jobProcessors.js";
+import { getAnalysisUnlockMeta } from "../../helpers/mentorAnalysis.constants.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -34,8 +36,25 @@ function computeDurationMinutes(interview) {
   );
 }
 
-function formatInterviewListItem(interview) {
+function resolveMentorAccess(interview) {
   const mentor = interview.candidateMentorAnalysis || {};
+  const { priceInr } = getAnalysisUnlockMeta(interview.interviewType);
+  const requiresPayment = priceInr > 0;
+  const isUnlocked =
+    Boolean(mentor.isUnlocked) ||
+    (mentor.status === "ready" && !requiresPayment);
+
+  return {
+    status: mentor.status || null,
+    isUnlocked,
+    requiresPayment,
+    unlockPriceInr: priceInr,
+    hideOutcome: Boolean(mentor.hideOutcome),
+  };
+}
+
+function formatInterviewListItem(interview) {
+  const mentorAccess = resolveMentorAccess(interview);
   return {
     id: interview._id,
     interviewType: interview.interviewType,
@@ -51,25 +70,16 @@ function formatInterviewListItem(interview) {
     startedAt: interview.startedAt,
     completedAt: interview.completedAt,
     durationMinutes: computeDurationMinutes(interview),
-    mentorAnalysis: {
-      status: mentor.status || null,
-      isUnlocked: Boolean(mentor.isUnlocked),
-      requiresPayment: Boolean(mentor.requiresPayment),
-      unlockPriceInr: mentor.unlockPriceInr ?? null,
-      hideOutcome: Boolean(mentor.hideOutcome),
-    },
+    mentorAnalysis: mentorAccess,
     createdAt: interview.createdAt,
   };
 }
 
 function sanitizeMentorAnalysisForCandidate(interview) {
   const mentor = interview.candidateMentorAnalysis || {};
+  const access = resolveMentorAccess(interview);
   const base = {
-    status: mentor.status || null,
-    isUnlocked: Boolean(mentor.isUnlocked),
-    requiresPayment: Boolean(mentor.requiresPayment),
-    unlockPriceInr: mentor.unlockPriceInr ?? null,
-    hideOutcome: Boolean(mentor.hideOutcome),
+    ...access,
     preview: mentor.preview || { executiveSummary: "", highlights: [] },
   };
 
@@ -77,7 +87,7 @@ function sanitizeMentorAnalysisForCandidate(interview) {
     return base;
   }
 
-  if (mentor.isUnlocked) {
+  if (access.isUnlocked) {
     return {
       ...base,
       report: mentor.report || {},
@@ -141,18 +151,74 @@ export const getCandidateMentorAnalysis = async (req, res) => {
       return sendErrorRes(res, 404, null, "Candidate profile not found");
     }
 
-    const interview = await getOwnedInterview(req.params.id, candidate._id);
+    let interview = await getOwnedInterview(req.params.id, candidate._id);
     if (!interview) {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-  if (
+    const mentorStatus = interview.candidateMentorAnalysis?.status;
+
+    // Backfill: completed/analyzed interviews that never got mentor analysis
+    if (
+      !mentorStatus ||
+      mentorStatus === "failed" ||
+      (interview.status === "completed" && mentorStatus !== "ready")
+    ) {
+      const kickedOff = await ensureCandidateMentorAnalysis(interview);
+      if (kickedOff) {
+        interview = await getOwnedInterview(req.params.id, candidate._id);
+        return sendSuccessRes(res, 200, "Mentor analysis is being generated", {
+          mentorAnalysis: {
+            status: interview?.candidateMentorAnalysis?.status || "pending",
+            isUnlocked: false,
+            requiresPayment: false,
+            unlockPriceInr: null,
+            hideOutcome: false,
+            preview: { executiveSummary: "", highlights: [] },
+          },
+          interviewType: interview.interviewType,
+          jobTitle:
+            interview.interviewType === "job_specific"
+              ? interview.jobId?.title
+              : INTERVIEW_TYPE_LABELS[interview.interviewType],
+        });
+      }
+    }
+
+    if (
       interview.candidateMentorAnalysis?.status === "skipped" ||
       !interview.candidateMentorAnalysis?.status
     ) {
       return sendSuccessRes(res, 200, "No mentor analysis for this interview", {
         mentorAnalysis: { status: "skipped" },
+        interviewType: interview.interviewType,
+        reason:
+          interview.status === "in_progress" || interview.status === "pending"
+            ? "Complete the interview first to receive AI mentor feedback."
+            : interview.interviewType === "job_specific"
+              ? "Mentor analysis is only generated when you do not pass a job interview."
+              : "Analysis was not generated for this interview.",
       });
+    }
+
+    const mentor = interview.candidateMentorAnalysis || {};
+    const access = resolveMentorAccess(interview);
+    const policyPatch = {
+      "candidateMentorAnalysis.unlockPriceInr": access.unlockPriceInr,
+      "candidateMentorAnalysis.requiresPayment": access.requiresPayment,
+    };
+    if (mentor.status === "ready" && !access.requiresPayment && !mentor.isUnlocked) {
+      policyPatch["candidateMentorAnalysis.isUnlocked"] = true;
+      interview.candidateMentorAnalysis.isUnlocked = true;
+    }
+    if (
+      mentor.unlockPriceInr !== access.unlockPriceInr ||
+      mentor.requiresPayment !== access.requiresPayment ||
+      policyPatch["candidateMentorAnalysis.isUnlocked"]
+    ) {
+      await Interview.findByIdAndUpdate(interview._id, { $set: policyPatch });
+      interview.candidateMentorAnalysis.unlockPriceInr = access.unlockPriceInr;
+      interview.candidateMentorAnalysis.requiresPayment = access.requiresPayment;
     }
 
     return sendSuccessRes(res, 200, "Mentor analysis fetched", {

@@ -2,8 +2,11 @@ import Candidate from "../models/Candidate.js";
 import { calculateProfileScoreLogic } from "./candidateProfileUtils.js";
 import { createGeneralInterviewForCandidate } from "../services/createGeneralInterview.service.js";
 
-const GENERAL_RETRY_DAYS = 3;
-const SKILL_RETRY_DAYS = 7;
+// Preparation windows after failing an interview.
+// - General interview: 1 week
+// - Skill-based interview: 3 weeks
+const GENERAL_RETRY_DAYS = 7;
+const SKILL_RETRY_DAYS = 21;
 
 export const isProfileComplete = (candidate) => {
   const hasResume = Boolean(candidate.resume?.trim());

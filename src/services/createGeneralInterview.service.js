@@ -76,7 +76,8 @@ export const createGeneralInterviewForCandidate = async (candidateId) => {
 };
 
 /**
- * Start or retry general interview (free after cooldown, or paid ₹99 credit).
+ * Start or retry general interview.
+ * Retries are free; after a fail candidate must wait for the preparation window.
  */
 export const restartGeneralInterviewForCandidate = async (candidateId) => {
   const candidate = await Candidate.findById(candidateId).populate("userId");
@@ -106,21 +107,12 @@ export const restartGeneralInterviewForCandidate = async (candidateId) => {
   }
 
   const isRetry = gi?.status === "failed";
-  let usedPaidCredit = false;
 
+  // If the general interview was failed, enforce the preparation window.
   if (isRetry && isRetryCooldownActive(gi?.retryAvailableAt)) {
-    if ((candidate.generalRetryCredits || 0) > 0) {
-      candidate.generalRetryCredits -= 1;
-      usedPaidCredit = true;
-      if (gi.retryAvailableAt) {
-        gi.retryAvailableAt = null;
-      }
-      await candidate.save();
-    } else {
-      throw new Error(
-        "General interview retry is available after the 3-day cooldown, or pay ₹99 for an instant retry.",
-      );
-    }
+    throw new Error(
+      "General interview retry is available after the 1-week preparation window.",
+    );
   }
 
   const interview = await Interview.create({
@@ -131,7 +123,8 @@ export const restartGeneralInterviewForCandidate = async (candidateId) => {
     interviewType: "general",
     status: "pending",
     timeLimitMinutes: 20,
-    isPaidRetry: usedPaidCredit,
+    // No paid retries anymore: retries are always free.
+    isPaidRetry: false,
   });
 
   candidate.generalInterview = {

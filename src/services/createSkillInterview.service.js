@@ -16,22 +16,14 @@ export const createSkillInterviewForCandidate = async (candidateId) => {
   const lastSkill =
     candidate.skillInterviews?.[candidate.skillInterviews.length - 1];
 
+  // If the last skill interview was failed, enforce the preparation window.
   if (
     lastSkill?.status === "failed" &&
     isRetryCooldownActive(lastSkill.retryAvailableAt)
   ) {
-    // Paid ₹119 retry consumes one credit and skips the 7-day wait
-    if ((candidate.skillRetryCredits || 0) > 0) {
-      candidate.skillRetryCredits -= 1;
-      if (lastSkill.retryAvailableAt) {
-        lastSkill.retryAvailableAt = null;
-      }
-      await candidate.save();
-    } else {
-      throw new Error(
-        "Skill interview retry available after 7-day cooldown, or pay ₹119 for an instant retry.",
-      );
-    }
+    throw new Error(
+      "Skill interview retry is available after the 3-week preparation window.",
+    );
   }
 
   const existing = await Interview.findOne({

@@ -70,34 +70,41 @@ export const CANDIDATE_PAYMENTS = {
   skillInterviewRetry: {
     id: "skill_interview_retry",
     label: "Skill interview retry",
-    priceInr: 119,
-    pricePaise: 11900,
+    priceInr: 0,
+    pricePaise: 0,
     description:
-      "Instant retry for your skill interview without waiting 7 days",
+      "Skill interview retry is free after the 3-week preparation window.",
   },
   generalInterviewRetry: {
     id: "general_interview_retry",
     label: "General interview retry",
-    priceInr: 99,
-    pricePaise: 9900,
+    priceInr: 0,
+    pricePaise: 0,
     description:
-      "Instant retry for your general interview without waiting 3 days",
+      "General interview retry is free after the 1-week preparation window.",
   },
   generalAnalysisUnlock: {
     id: "general_analysis_unlock",
     label: "General interview mentor analysis",
-    priceInr: 20,
-    pricePaise: 2000,
-    description:
-      "Unlock your full AI mentor report with personalized learning resources",
+    priceInr: 0,
+    pricePaise: 0,
+    description: "Free personalized mentor report for general interviews",
   },
   skillAnalysisUnlock: {
     id: "skill_analysis_unlock",
     label: "Skill interview mentor analysis",
-    priceInr: 50,
-    pricePaise: 5000,
+    priceInr: 10,
+    pricePaise: 1000,
     description:
       "Unlock your full AI mentor report with skill-specific improvement plan",
+  },
+  jobAnalysisUnlock: {
+    id: "job_analysis_unlock",
+    label: "Job interview mentor analysis",
+    priceInr: 15,
+    pricePaise: 1500,
+    description:
+      "Unlock your full AI mentor report with job-specific coaching and resources",
   },
 };
 

@@ -129,7 +129,8 @@ const interviewSchema = new Schema(
           {
             title: String,
             url: String,
-            type: String,
+            // Field name "type" must use explicit schema form or Mongoose treats this array as [String].
+            type: { type: String, default: "article" },
             whyRecommended: String,
             isFree: { type: Boolean, default: true },
           },

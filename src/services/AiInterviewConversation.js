@@ -15,17 +15,25 @@ import {
   parseInterviewState,
   resolveInterviewAction,
   isDuplicateQuestion,
-  detectSkipRequest,
+  extractAskedQuestionsForDedup,
+  extractMainQuestionTexts,
 } from "../utils/interviewState.utils.js";
 import {
-  pickQuestionFromBank,
-  getClosingMessage,
   getPromptEndMessage,
   getSkipAcknowledgment,
 } from "../config/interviewQuestionBank.js";
+import {
+  WORLD_CLASS_INTERVIEWER_SYSTEM,
+  getInterviewDifficultyProfile,
+  getQuestionFocusHint,
+  formatCandidateContext,
+} from "../config/interviewPrompts.config.js";
 
 /** Injected into spoken-line prompts so Gemini TTS can use markup tags */
 const SPOKEN_AUDIO_TAGS_INSTRUCTION = `The "content" string is read aloud by text-to-speech. Include 1–3 natural inline audio tags where helpful, e.g. [short pause], [enthusiasm], [curiosity], [interest], [slow]. Keep tags inside the spoken text only; JSON must stay valid.`;
+
+const MAX_QUESTION_REGENERATION_ATTEMPTS = 3;
+const DUPLICATE_QUESTION_THRESHOLD = 0.42;
 
 async function interviewGeminiChat(params) {
   return geminiChatCompletion({
@@ -54,6 +62,254 @@ const interviewTypeLabel = (interviewType) => {
   if (interviewType === "general") return "general behavioral interview";
   if (interviewType === "skill_based") return "skills and experience interview";
   return "job-specific interview";
+};
+
+const buildInterviewContextBlock = ({
+  interviewType,
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills,
+  candidateContext,
+  companyName,
+}) => {
+  const difficulty = getInterviewDifficultyProfile(interviewType, experienceLevel);
+  const profileBlock = formatCandidateContext(candidateContext || { skills });
+
+  const jobBlock =
+    interviewType === "job_specific"
+      ? `Job title: ${jobTitle || "Not specified"}
+Job description: ${jobDescription || "Not specified"}
+Required experience: ${experienceLevel || "Not specified"}
+Required skills: ${Array.isArray(skills) && skills.length ? skills.join(", ") : "Not specified"}`
+      : "";
+
+  return `Interview type: ${interviewTypeLabel(interviewType)}
+Company: ${companyName || "Plavist"}
+Difficulty profile: ${difficulty.label} (${difficulty.rigor})
+${difficulty.description}
+
+Candidate profile:
+${profileBlock}
+${jobBlock ? `\nRole context:\n${jobBlock}` : ""}`;
+};
+
+/**
+ * Generate a unique main interview question dynamically (no question bank).
+ */
+const generateDynamicMainQuestion = async ({
+  interviewType,
+  questionNumber,
+  maxQuestions,
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills,
+  candidateName,
+  companyName,
+  candidateContext,
+  previousQuestions = [],
+  regenerationAttempt = 0,
+}) => {
+  const difficulty = getInterviewDifficultyProfile(interviewType, experienceLevel);
+  const focusHint = getQuestionFocusHint(
+    interviewType,
+    questionNumber,
+    maxQuestions,
+  );
+  const contextBlock = buildInterviewContextBlock({
+    interviewType,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
+    skills,
+    candidateContext,
+    companyName,
+  });
+
+  const priorList =
+    previousQuestions.length > 0
+      ? previousQuestions
+          .map((q, i) => `${i + 1}. ${q}`)
+          .join("\n")
+      : "None yet — this is the first question.";
+
+  const antiRepeatExtra =
+    regenerationAttempt > 0
+      ? `\nCRITICAL: Your last attempt was too similar to a prior question. Pick a COMPLETELY DIFFERENT topic and wording. Attempt ${regenerationAttempt + 1}.`
+      : "";
+
+  const prompt = `${contextBlock}
+
+You are generating main question ${questionNumber} of ${maxQuestions} for candidate ${candidateName || "the candidate"}.
+
+THEMATIC FOCUS FOR THIS SLOT: ${focusHint}
+
+QUESTIONS ALREADY ASKED IN THIS INTERVIEW (do NOT repeat or rephrase these):
+${priorList}
+
+RULES:
+- Generate exactly ONE new interview question.
+- Must be semantically distinct from all prior questions.
+- ${difficulty.depth}
+- Do NOT lower difficulty based on hypothetical weak answers — maintain ${difficulty.rigor} rigor.
+- Avoid generic HR clichés.
+- Reference candidate skills or experience when relevant.
+- Spoken-friendly, max 2 sentences, must end with "?"
+${antiRepeatExtra}
+
+Return ONLY JSON: {"question":"..."}`;
+
+  const response = await interviewGeminiChat({
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION}`,
+      },
+      { role: "user", content: prompt },
+    ],
+    temperature: 0.65 + regenerationAttempt * 0.1,
+    max_tokens: 220,
+  });
+
+  const data = safeJsonParse(response.choices[0].message.content);
+  let question = sanitizeSpokenContent(data.question || "");
+  if (!question.includes("?")) {
+    question = `${question}?`.replace(/\?\?+$/, "?");
+  }
+  return question;
+};
+
+/**
+ * Generate a unique question with in-session deduplication retries.
+ */
+const generateUniqueMainQuestion = async (params) => {
+  const dedupePool = params.dedupePool || params.previousQuestions || [];
+
+  for (let attempt = 0; attempt < MAX_QUESTION_REGENERATION_ATTEMPTS; attempt++) {
+    const question = await generateDynamicMainQuestion({
+      ...params,
+      regenerationAttempt: attempt,
+    });
+
+    if (
+      question &&
+      !isDuplicateQuestion(question, dedupePool, DUPLICATE_QUESTION_THRESHOLD)
+    ) {
+      return question;
+    }
+  }
+
+  // Last resort: force uniqueness with explicit constraint
+  const fallback = await generateDynamicMainQuestion({
+    ...params,
+    regenerationAttempt: MAX_QUESTION_REGENERATION_ATTEMPTS,
+    previousQuestions: [
+      ...params.previousQuestions,
+      "UNIQUE TOPIC REQUIRED — avoid all prior themes entirely.",
+    ],
+  });
+  return fallback || "Could you walk me through a specific project where your decisions made a measurable difference?";
+};
+
+/**
+ * Build transition: brief feedback on last answer + next dynamic question.
+ */
+const buildNextQuestionTransition = async ({
+  interviewType,
+  questionNumber,
+  maxQuestions,
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills,
+  candidateName,
+  companyName,
+  candidateContext,
+  previousQuestions,
+  dedupePool,
+  lastQuestion,
+  lastAnswer,
+  lastEvaluation,
+  wantsSkip,
+  behaviour,
+}) => {
+  const nextQuestion = await generateUniqueMainQuestion({
+    interviewType,
+    questionNumber,
+    maxQuestions,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
+    skills,
+    candidateName,
+    companyName,
+    candidateContext,
+    previousQuestions,
+    dedupePool,
+  });
+
+  if (wantsSkip) {
+    const skipLine = getSkipAcknowledgment("next_question", nextQuestion);
+    return skipLine || `No problem. ${nextQuestion}`;
+  }
+
+  const evalHint = lastEvaluation
+    ? `Last answer scores (internal, do not mention numbers): relevance=${lastEvaluation.relevance}, depth=${lastEvaluation.depth}, clarity=${lastEvaluation.clarity}, overall=${lastEvaluation.overall}.`
+    : "";
+
+  const prompt = `You are a world-class interviewer. Write ONE spoken response with:
+1) A brief, warm acknowledgment of the candidate's last answer (1 short sentence — encouraging but honest tone; never mention scores)
+2) The EXACT next question provided below (do not change its topic or meaning)
+
+Interview type: ${interviewTypeLabel(interviewType)}
+Candidate: ${candidateName}
+Tone: ${behaviour}
+Last question: ${lastQuestion}
+Their answer: ${lastAnswer}
+${evalHint}
+
+NEXT QUESTION (use verbatim, only light natural phrasing allowed):
+${nextQuestion}
+
+Rules:
+- Keep the same next question topic — do not invent a different question.
+- Max 3 sentences total.
+- Must end with "?"
+- Never say the candidate is struggling.
+- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
+
+Return ONLY JSON: {"content":"..."}`;
+
+  try {
+    const response = await interviewGeminiChat({
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.45,
+      max_tokens: 280,
+    });
+    const data = safeJsonParse(response.choices[0].message.content);
+    let content = sanitizeSpokenContent(data.content || "");
+    if (!content.includes("?")) {
+      content = `Thanks for sharing that. ${nextQuestion}`;
+    }
+    return content;
+  } catch {
+    const ack =
+      lastEvaluation?.overall >= 7
+        ? "That's a solid answer — thank you."
+        : lastEvaluation?.overall >= 4
+          ? "Thanks for sharing that."
+          : "I appreciate your response.";
+    return sanitizeSpokenContent(`${ack} ${nextQuestion}`);
+  }
 };
 
 /**
@@ -182,7 +438,7 @@ const buildFollowUpQuestion = async ({
   behaviour,
   followUpNumber,
 }) => {
-  const prompt = `You are a friendly interviewer. The candidate gave a weak or incomplete answer.
+  const prompt = `You are an elite interviewer. The candidate gave a weak or incomplete answer.
 
 Current question: ${currentQuestion}
 Their answer: ${candidateAnswer}
@@ -203,7 +459,7 @@ Return ONLY JSON: {"content":"..."}`;
       messages: [
         {
           role: "system",
-          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} One follow-up question. ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
+          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION} One follow-up question. ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
         },
         { role: "user", content: prompt },
       ],
@@ -224,22 +480,32 @@ Return ONLY JSON: {"content":"..."}`;
 
 export const generateInterviewGreeting = async ({
   jobTitle,
+  jobDescription,
+  experienceLevel,
   candidateName,
   companyName,
   settings,
   interviewType = "job_specific",
   skills = [],
+  candidateContext = {},
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
   const behaviour = settings?.behaviour || "professional and encouraging";
   const typeLabel = interviewTypeLabel(interviewType);
 
-  const firstQuestion = pickQuestionFromBank({
+  const firstQuestion = await generateUniqueMainQuestion({
     interviewType,
-    questionIndex: 0,
-    askedQuestionTexts: [],
-    candidateName,
+    questionNumber: 1,
+    maxQuestions,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
     skills,
+    candidateName,
+    companyName,
+    candidateContext: { ...candidateContext, skills: skills.length ? skills : candidateContext.skills },
+    previousQuestions: [],
+    dedupePool: [],
   });
 
   const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
@@ -258,7 +524,7 @@ export const generateInterviewGreeting = async ({
     content: content.includes("?") ? content : `${content} ${firstQuestion}`,
     questionNumber: 1,
     totalPlanned: maxQuestions,
-    difficulty: "medium",
+    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel).rigor,
   };
 };
 
@@ -273,6 +539,7 @@ export const generateNextInterviewMessage = async ({
   questionsAsked,
   settings,
   interviewType = "job_specific",
+  candidateContext = {},
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
   const behaviour = settings?.behaviour || "professional and encouraging";
@@ -281,6 +548,12 @@ export const generateNextInterviewMessage = async ({
 
   const state = parseInterviewState(messages);
   const mainQuestionsAsked = state.mainQuestionCount || questionsAsked || 1;
+  const dedupePool = extractAskedQuestionsForDedup(messages);
+  const mainQuestionTexts = extractMainQuestionTexts(messages);
+  const mergedContext = {
+    ...candidateContext,
+    skills: Array.isArray(skills) && skills.length ? skills : candidateContext.skills,
+  };
 
   const decision = resolveInterviewAction({
     state,
@@ -294,7 +567,7 @@ export const generateNextInterviewMessage = async ({
   let action = decision.action;
   let questionNumber = mainQuestionsAsked;
 
-  const buildSpokenContent = async () => {
+  const buildSpokenContent = async (evaluation) => {
     if (action === "followup") {
       const followUp = await buildFollowUpQuestion({
         currentQuestion: state.lastMainQuestionText,
@@ -303,8 +576,12 @@ export const generateNextInterviewMessage = async ({
         behaviour,
         followUpNumber: state.followUpsOnCurrent + 1,
       });
-      if (isDuplicateQuestion(followUp, state.allAiSpoken)) {
-        return { content: "", actionOverride: mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question" };
+      if (isDuplicateQuestion(followUp, dedupePool, DUPLICATE_QUESTION_THRESHOLD)) {
+        return {
+          content: "",
+          actionOverride:
+            mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question",
+        };
       }
       return { content: followUp };
     }
@@ -314,63 +591,70 @@ export const generateNextInterviewMessage = async ({
     }
 
     if (action === "next_question") {
-      const nextIndex = mainQuestionsAsked;
-      const bankQuestion = pickQuestionFromBank({
+      const nextIndex = mainQuestionsAsked + 1;
+
+      let line = await buildNextQuestionTransition({
         interviewType,
-        questionIndex: nextIndex,
-        askedQuestionTexts: state.askedQuestionTexts,
+        questionNumber: nextIndex,
+        maxQuestions,
+        jobTitle,
+        jobDescription,
+        experienceLevel,
+        skills: mergedContext.skills || [],
         candidateName,
-        skills: Array.isArray(skills) ? skills : [],
+        companyName,
+        candidateContext: mergedContext,
+        previousQuestions: mainQuestionTexts,
+        dedupePool,
+        lastQuestion: state.lastMainQuestionText,
+        lastAnswer: state.lastCandidateText,
+        lastEvaluation: evaluation,
+        wantsSkip: state.wantsSkip,
+        behaviour,
       });
 
-      let draft;
-      if (state.wantsSkip) {
-        draft = getSkipAcknowledgment("next_question", bankQuestion) || bankQuestion;
-      } else {
-        const ackPhrases = [
-          "Thanks for sharing that.",
-          "I appreciate your answer.",
-          "Got it, thank you.",
-        ];
-        draft = `${ackPhrases[nextIndex % ackPhrases.length]} ${bankQuestion}`;
+      if (INTERVIEW_POLISH_SPOKEN) {
+        line = await polishSpokenLine({
+          draft: line,
+          action: "next_question",
+          candidateName,
+          behaviour,
+        });
       }
 
-      let line = INTERVIEW_POLISH_SPOKEN
-        ? await polishSpokenLine({
-            draft,
-            action: "next_question",
-            candidateName,
-            behaviour,
-          })
-        : sanitizeSpokenContent(draft);
-
-      if (isDuplicateQuestion(line, state.allAiSpoken)) {
-        const fallback = pickQuestionFromBank({
+      if (isDuplicateQuestion(line, dedupePool, DUPLICATE_QUESTION_THRESHOLD)) {
+        const freshQuestion = await generateUniqueMainQuestion({
           interviewType,
-          questionIndex: nextIndex + 1,
-          askedQuestionTexts: [...state.askedQuestionTexts, line],
+          questionNumber: nextIndex,
+          maxQuestions,
+          jobTitle,
+          jobDescription,
+          experienceLevel,
+          skills: mergedContext.skills || [],
           candidateName,
-          skills,
+          companyName,
+          candidateContext: mergedContext,
+          previousQuestions: mainQuestionTexts,
+          dedupePool,
         });
         line = state.wantsSkip
-          ? getSkipAcknowledgment("next_question", fallback) || fallback
-          : `Thanks. ${fallback}`;
+          ? getSkipAcknowledgment("next_question", freshQuestion) || freshQuestion
+          : `Thanks for sharing that. ${freshQuestion}`;
       }
 
-      return { content: line, questionNumber: mainQuestionsAsked + 1 };
+      return { content: line, questionNumber: nextIndex };
     }
 
     return { content: "" };
   };
 
-  const [evaluation, spoken] = await Promise.all([
-    scoreCandidateAnswer({
-      lastQuestion: state.lastMainQuestionText,
-      candidateAnswer: state.lastCandidateText,
-      interviewType,
-    }),
-    buildSpokenContent(),
-  ]);
+  const evaluation = await scoreCandidateAnswer({
+    lastQuestion: state.lastMainQuestionText,
+    candidateAnswer: state.lastCandidateText,
+    interviewType,
+  });
+
+  const spoken = await buildSpokenContent(evaluation);
 
   if (spoken.actionOverride) {
     action = spoken.actionOverride;
@@ -384,14 +668,21 @@ export const generateNextInterviewMessage = async ({
     content = getPromptEndMessage(candidateName);
     questionNumber = mainQuestionsAsked;
   } else if (action === "next_question" && !content) {
-    const bankQuestion = pickQuestionFromBank({
+    const freshQuestion = await generateUniqueMainQuestion({
       interviewType,
-      questionIndex: mainQuestionsAsked,
-      askedQuestionTexts: state.askedQuestionTexts,
+      questionNumber: mainQuestionsAsked + 1,
+      maxQuestions,
+      jobTitle,
+      jobDescription,
+      experienceLevel,
+      skills: mergedContext.skills || [],
       candidateName,
-      skills: Array.isArray(skills) ? skills : [],
+      companyName,
+      candidateContext: mergedContext,
+      previousQuestions: mainQuestionTexts,
+      dedupePool,
     });
-    content = sanitizeSpokenContent(`Thanks. ${bankQuestion}`);
+    content = sanitizeSpokenContent(`Thanks for sharing that. ${freshQuestion}`);
     questionNumber = mainQuestionsAsked + 1;
   }
 
@@ -413,7 +704,7 @@ export const generateNextInterviewMessage = async ({
     action,
     evaluation,
     questionNumber,
-    difficulty: "medium",
+    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel).rigor,
     decisionReason: decision.reason,
   };
 };

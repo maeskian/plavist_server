@@ -341,12 +341,9 @@ const getMyProfile = async (req, res) => {
       generalRetryCredits: candidate.generalRetryCredits || 0,
       skillRetryPricing: CANDIDATE_PAYMENTS.skillInterviewRetry,
       generalRetryPricing: CANDIDATE_PAYMENTS.generalInterviewRetry,
-      canPaySkillRetry:
-        lastSkill?.status === "failed" &&
-        candidate.profileStatus !== "TALENT_POOL_READY",
-      canPayGeneralRetry:
-        profile.generalInterview?.status === "failed" &&
-        candidate.profileStatus !== "TALENT_POOL_READY",
+      // Retries are free now (no more ₹99/₹119 instant retry).
+      canPaySkillRetry: false,
+      canPayGeneralRetry: false,
     });
   } catch (error) {
     console.error("getMyProfile error:", error);

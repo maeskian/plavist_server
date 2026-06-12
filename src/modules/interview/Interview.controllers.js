@@ -691,15 +691,22 @@ const handleInterviewConversation = async (req, res) => {
     const isGeneral = interviewType === "general";
     const isSkillBased = interviewType === "skill_based";
 
-    const loadCandidateSkills = async () => {
+    const loadCandidateContext = async () => {
       const candidate = await Candidate.findById(
         existingInterview.candidateId,
-      ).select("skills");
-      return (
-        candidate?.skills ||
-        existingInterview.metadata?.skillsCovered ||
-        []
-      );
+      ).select("skills experienceLevel workExperience education");
+      return {
+        skills:
+          candidate?.skills ||
+          existingInterview.metadata?.skillsCovered ||
+          [],
+        experienceLevel:
+          candidate?.experienceLevel ||
+          existingInterview.jobId?.experienceLevel ||
+          null,
+        workExperience: candidate?.workExperience || [],
+        education: candidate?.education || [],
+      };
     };
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -718,22 +725,31 @@ const handleInterviewConversation = async (req, res) => {
         aiSettings?.interview,
       );
 
-      let skillsForPrompt = [];
+      let candidateContext = { skills: [] };
       if (isGeneral || isSkillBased) {
-        skillsForPrompt = await loadCandidateSkills();
+        candidateContext = await loadCandidateContext();
       } else {
-        skillsForPrompt = existingInterview.jobId?.skills || [];
+        candidateContext = {
+          skills: existingInterview.jobId?.skills || [],
+          experienceLevel: existingInterview.jobId?.experienceLevel || null,
+          workExperience: [],
+          education: [],
+        };
       }
 
       const aiGreeting = await generateInterviewGreeting({
         jobTitle: existingInterview.jobId?.title || null,
         jobDescription: existingInterview.jobId?.description || null,
-        experienceLevel: existingInterview.jobId?.experienceLevel || null,
-        skills: skillsForPrompt,
+        experienceLevel:
+          candidateContext.experienceLevel ||
+          existingInterview.jobId?.experienceLevel ||
+          null,
+        skills: candidateContext.skills,
         candidateName: existingInterview.candidateName,
         companyName: existingInterview.companyId?.name || "Plavist",
         settings: interviewSettings,
         interviewType,
+        candidateContext,
       });
 
       // Create or update conversation document
@@ -833,11 +849,16 @@ const handleInterviewConversation = async (req, res) => {
       aiSettings?.interview,
     );
 
-    let skillsForPrompt = [];
+    let candidateContext = { skills: [] };
     if (isGeneral || isSkillBased) {
-      skillsForPrompt = await loadCandidateSkills();
+      candidateContext = await loadCandidateContext();
     } else {
-      skillsForPrompt = existingInterview.jobId?.skills || [];
+      candidateContext = {
+        skills: existingInterview.jobId?.skills || [],
+        experienceLevel: existingInterview.jobId?.experienceLevel || null,
+        workExperience: [],
+        education: [],
+      };
     }
 
     const convState = parseInterviewState(conversationAfterAnswer.messages);
@@ -847,14 +868,18 @@ const handleInterviewConversation = async (req, res) => {
     const aiResponse = await generateNextInterviewMessage({
       jobTitle: existingInterview.jobId?.title || null,
       jobDescription: existingInterview.jobId?.description || null,
-      experienceLevel: existingInterview.jobId?.experienceLevel || null,
-      skills: skillsForPrompt,
+      experienceLevel:
+        candidateContext.experienceLevel ||
+        existingInterview.jobId?.experienceLevel ||
+        null,
+      skills: candidateContext.skills,
       candidateName: existingInterview.candidateName,
       companyName: existingInterview.companyId?.name || "Plavist",
       messages: conversationAfterAnswer.messages,
       questionsAsked: mainQuestionsAsked,
       settings: interviewSettings,
       interviewType,
+      candidateContext,
     });
 
     if (aiResponse.action === "next_question") {

@@ -141,7 +141,8 @@ export const geminiGenerateJson = async (opts) => {
 };
 
 /**
- * JSON generation with Google Search grounding for real learning resource URLs.
+ * JSON generation with Google Search grounding.
+ * Vertex does NOT support responseMimeType: application/json together with googleSearch.
  */
 export const geminiGenerateJsonWithGrounding = async (opts) => {
   const ai = getVertexAI();
@@ -149,25 +150,22 @@ export const geminiGenerateJsonWithGrounding = async (opts) => {
     ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${opts.systemInstruction}`
     : JSON_ONLY_SYSTEM_INSTRUCTION;
 
-  const config = {
-    temperature: opts.temperature ?? 0.3,
-    maxOutputTokens: opts.maxOutputTokens ?? 8192,
-    responseMimeType: "application/json",
-    systemInstruction: mergedSystem,
-    tools: [{ googleSearch: {} }],
-  };
-
   try {
     const response = await ai.models.generateContent({
       model: opts.model ?? VERTEX_ANALYSIS_MODEL,
       contents: opts.userPrompt,
-      config,
+      config: {
+        temperature: opts.temperature ?? 0.3,
+        maxOutputTokens: opts.maxOutputTokens ?? 8192,
+        systemInstruction: mergedSystem,
+        tools: [{ googleSearch: {} }],
+      },
     });
     const text = response.text;
     if (!text?.trim()) {
       throw new Error("Empty grounded JSON from Vertex Gemini");
     }
-    return safeJsonParse(text);
+    return safeJsonParse(stripMarkdownJson(text));
   } catch (err) {
     console.warn(
       "[Vertex Gemini] Grounded JSON failed, falling back to standard JSON:",
