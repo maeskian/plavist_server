@@ -55,7 +55,7 @@ if (process.env.NODE_ENV === "development") {
 }
 
 app.get("/", (req, res) => {
-  res.send("Hello from plavist server");
+  res.send("Hello! I am Plavist server");
 });
 
 app.get("/api/health/storage", async (req, res) => {
@@ -74,10 +74,8 @@ app.get("/api/health/vertex", async (req, res) => {
       VERTEX_TTS_MODEL,
       geminiGenerateJson,
     } = await import("./services/vertexGemini.service.js");
-    const {
-      INTERVIEW_POLISH_SPOKEN,
-      INTERVIEW_LLM_SCORING,
-    } = await import("./config/vertexModels.config.js");
+    const { INTERVIEW_POLISH_SPOKEN, INTERVIEW_LLM_SCORING } =
+      await import("./config/vertexModels.config.js");
 
     const started = Date.now();
     const ping = await geminiGenerateJson({
