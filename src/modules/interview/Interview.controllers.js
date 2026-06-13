@@ -710,13 +710,19 @@ const handleInterviewConversation = async (req, res) => {
     };
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 1. FIRST MESSAGE → Start the interview
+    // 1. FIRST MESSAGE → Start the interview (only after greeting succeeds)
     // ─────────────────────────────────────────────────────────────────────────
-    if (existingInterview.status === "pending") {
-      existingInterview.status = "in_progress";
-      existingInterview.startedAt = new Date();
-      await existingInterview.save();
+    const existingConversationDoc = await InterviewConversation.findOne({
+      interviewId: existingInterview._id.toString(),
+    });
+    const hasAiMessages =
+      existingConversationDoc?.messages?.some((m) => m.role === "ai") ?? false;
 
+    const needsInterviewStart =
+      existingInterview.status === "pending" ||
+      (existingInterview.status === "in_progress" && !hasAiMessages);
+
+    if (needsInterviewStart) {
       const aiSettings = await AiSettings.findOne({
         companyId:
           existingInterview.companyId?._id || existingInterview.companyId,
@@ -737,25 +743,65 @@ const handleInterviewConversation = async (req, res) => {
         };
       }
 
-      const aiGreeting = await generateInterviewGreeting({
-        jobTitle: existingInterview.jobId?.title || null,
-        jobDescription: existingInterview.jobId?.description || null,
-        experienceLevel:
-          candidateContext.experienceLevel ||
-          existingInterview.jobId?.experienceLevel ||
-          null,
-        skills: candidateContext.skills,
-        candidateName: existingInterview.candidateName,
-        companyName: existingInterview.companyId?.name || "Plavist",
-        settings: interviewSettings,
-        interviewType,
-        candidateContext,
-      });
+      let aiGreeting;
+      try {
+        aiGreeting = await generateInterviewGreeting({
+          jobTitle: existingInterview.jobId?.title || null,
+          jobDescription: existingInterview.jobId?.description || null,
+          experienceLevel:
+            candidateContext.experienceLevel ||
+            existingInterview.jobId?.experienceLevel ||
+            null,
+          skills: candidateContext.skills,
+          candidateName: existingInterview.candidateName,
+          companyName: existingInterview.companyId?.name || "Plavist",
+          settings: interviewSettings,
+          interviewType,
+          candidateContext,
+        });
+      } catch (greetingErr) {
+        console.error(
+          "[Interview] Greeting generation failed:",
+          greetingErr.message,
+        );
+        if (existingInterview.status === "in_progress") {
+          existingInterview.status = "pending";
+          existingInterview.startedAt = null;
+          existingInterview.questionsAsked = 0;
+          await existingInterview.save();
+        }
+        return sendErrorRes(
+          res,
+          503,
+          greetingErr,
+          "Could not start the interview. Please try again in a moment.",
+        );
+      }
 
-      // Create or update conversation document
+      if (!aiGreeting?.content?.trim()) {
+        if (existingInterview.status === "in_progress") {
+          existingInterview.status = "pending";
+          existingInterview.startedAt = null;
+          existingInterview.questionsAsked = 0;
+          await existingInterview.save();
+        }
+        return sendErrorRes(
+          res,
+          503,
+          null,
+          "Could not start the interview. Please try again in a moment.",
+        );
+      }
+
+      existingInterview.status = "in_progress";
+      existingInterview.startedAt = new Date();
+      existingInterview.questionsAsked = 1;
+      await existingInterview.save();
+
       const conversation = await InterviewConversation.findOneAndUpdate(
         { interviewId: existingInterview._id.toString() },
         {
+          $setOnInsert: { interviewId: existingInterview._id.toString() },
           $push: {
             messages: {
               role: "ai",
@@ -766,9 +812,6 @@ const handleInterviewConversation = async (req, res) => {
         },
         { returnDocument: "after", upsert: true },
       );
-
-      existingInterview.questionsAsked = 1;
-      await existingInterview.save();
 
       // Optional TTS via Vertex Gemini (non-blocking, non-critical)
       let greetingAudioBase64 = null;

@@ -21,3 +21,17 @@ export const getSkipAcknowledgment = (action, nextQuestionText) => {
   const intro = intros[Math.floor(Math.random() * intros.length)];
   return `${intro} ${nextQuestionText}`;
 };
+
+/** Used only when Gemini JSON parsing fails — keeps interviews running. */
+export const getFallbackInterviewQuestion = (questionNumber = 1) => {
+  const questions = [
+    "Could you walk me through a recent project where you had a clear impact on the outcome?",
+    "Tell me about a challenging problem you solved and how you approached it.",
+    "Describe a time you had to learn something new quickly to deliver on a deadline.",
+    "What is a technical or professional decision you're proud of, and why?",
+    "How do you prioritize when you have multiple urgent tasks competing for your time?",
+    "Tell me about a time you received constructive feedback and what you changed afterward.",
+  ];
+  const idx = Math.max(0, Math.min(questionNumber - 1, questions.length - 1));
+  return questions[idx];
+};

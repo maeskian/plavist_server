@@ -1,5 +1,5 @@
-/** Extract first JSON object or array from prose-wrapped LLM output. */
-function extractJsonSubstring(text) {
+/** Extract first balanced JSON object or array from prose-wrapped LLM output. */
+function extractBalancedJson(text) {
   const startObj = text.indexOf("{");
   const startArr = text.indexOf("[");
   let start = -1;
@@ -11,9 +11,34 @@ function extractJsonSubstring(text) {
 
   const open = text[start];
   const close = open === "{" ? "}" : "]";
-  const end = text.lastIndexOf(close);
-  if (end <= start) return null;
-  return text.slice(start, end + 1);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (c === "\\" && inString) {
+      escaped = true;
+      continue;
+    }
+    if (c === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+
+    if (c === open) depth++;
+    if (c === close) {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+
+  return null;
 }
 
 /** Repair control characters inside JSON string values. */
@@ -53,7 +78,60 @@ function repairJsonControlChars(cleaned) {
   return out;
 }
 
-/** Parse JSON from LLM output; repair common control-character issues inside strings. */
+function stripTrailingCommas(json) {
+  return json.replace(/,\s*([}\]])/g, "$1");
+}
+
+/** Last-resort: pull string/number fields from malformed JSON-like text. */
+export function extractLooseJsonFields(raw) {
+  const text = String(raw || "");
+  const result = {};
+
+  const stringFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+  let match;
+  while ((match = stringFieldRe.exec(text)) !== null) {
+    result[match[1]] = match[2]
+      .replace(/\\n/g, "\n")
+      .replace(/\\r/g, "\r")
+      .replace(/\\t/g, "\t")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\");
+  }
+
+  const numberFieldRe =
+    /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(-?\d+(?:\.\d+)?)/g;
+  while ((match = numberFieldRe.exec(text)) !== null) {
+    if (!(match[1] in result)) {
+      result[match[1]] = Number(match[2]);
+    }
+  }
+
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+function tryParseJson(candidate) {
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    try {
+      return JSON.parse(repairJsonControlChars(candidate));
+    } catch {
+      try {
+        return JSON.parse(stripTrailingCommas(candidate));
+      } catch {
+        try {
+          return JSON.parse(
+            stripTrailingCommas(repairJsonControlChars(candidate)),
+          );
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+}
+
+/** Parse JSON from LLM output; repair common formatting issues. */
 export function safeJsonParse(raw) {
   const cleaned = String(raw || "")
     .replace(/```json\n?/gi, "")
@@ -61,22 +139,18 @@ export function safeJsonParse(raw) {
     .trim();
 
   const attempts = [cleaned];
-  const extracted = extractJsonSubstring(cleaned);
-  if (extracted && extracted !== cleaned) {
-    attempts.push(extracted);
+  const balanced = extractBalancedJson(cleaned);
+  if (balanced && balanced !== cleaned) {
+    attempts.push(balanced);
   }
 
   for (const attempt of attempts) {
-    try {
-      return JSON.parse(attempt);
-    } catch {
-      try {
-        return JSON.parse(repairJsonControlChars(attempt));
-      } catch {
-        // try next attempt
-      }
-    }
+    const parsed = tryParseJson(attempt);
+    if (parsed !== null) return parsed;
   }
+
+  const loose = extractLooseJsonFields(cleaned);
+  if (loose) return loose;
 
   throw new SyntaxError("Could not parse JSON from model output");
 }

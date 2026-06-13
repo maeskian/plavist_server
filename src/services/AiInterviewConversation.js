@@ -21,6 +21,7 @@ import {
 import {
   getPromptEndMessage,
   getSkipAcknowledgment,
+  getFallbackInterviewQuestion,
 } from "../config/interviewQuestionBank.js";
 import {
   WORLD_CLASS_INTERVIEWER_SYSTEM,
@@ -160,25 +161,34 @@ ${antiRepeatExtra}
 
 Return ONLY JSON: {"question":"..."}`;
 
-  const response = await interviewGeminiChat({
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION}`,
-      },
-      { role: "user", content: prompt },
-    ],
-    temperature: 0.65 + regenerationAttempt * 0.1,
-    max_tokens: 220,
-  });
+  try {
+    const response = await interviewGeminiChat({
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION}`,
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.65 + regenerationAttempt * 0.1,
+      max_tokens: 220,
+    });
 
-  const data = safeJsonParse(response.choices[0].message.content);
-  let question = sanitizeSpokenContent(data.question || "");
-  if (!question.includes("?")) {
-    question = `${question}?`.replace(/\?\?+$/, "?");
+    const data = safeJsonParse(response.choices[0].message.content);
+    let question = sanitizeSpokenContent(data.question || "");
+    if (!question.includes("?")) {
+      question = `${question}?`.replace(/\?\?+$/, "?");
+    }
+    if (question) return question;
+  } catch (err) {
+    console.warn(
+      "[generateDynamicMainQuestion] JSON/LLM failed, using fallback:",
+      err.message,
+    );
   }
-  return question;
+
+  return getFallbackInterviewQuestion(questionNumber);
 };
 
 /**
@@ -493,38 +503,53 @@ export const generateInterviewGreeting = async ({
   const behaviour = settings?.behaviour || "professional and encouraging";
   const typeLabel = interviewTypeLabel(interviewType);
 
-  const firstQuestion = await generateUniqueMainQuestion({
-    interviewType,
-    questionNumber: 1,
-    maxQuestions,
-    jobTitle,
-    jobDescription,
-    experienceLevel,
-    skills,
-    candidateName,
-    companyName,
-    candidateContext: { ...candidateContext, skills: skills.length ? skills : candidateContext.skills },
-    previousQuestions: [],
-    dedupePool: [],
-  });
+  let firstQuestion;
+  try {
+    firstQuestion = await generateUniqueMainQuestion({
+      interviewType,
+      questionNumber: 1,
+      maxQuestions,
+      jobTitle,
+      jobDescription,
+      experienceLevel,
+      skills,
+      candidateName,
+      companyName,
+      candidateContext: {
+        ...candidateContext,
+        skills: skills.length ? skills : candidateContext.skills,
+      },
+      previousQuestions: [],
+      dedupePool: [],
+    });
+  } catch (err) {
+    console.warn("[generateInterviewGreeting] question gen failed:", err.message);
+    firstQuestion = getFallbackInterviewQuestion(1);
+  }
 
   const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
 
   let content = sanitizeSpokenContent(draft);
   if (INTERVIEW_POLISH_SPOKEN) {
-    content = await polishSpokenLine({
-      draft,
-      action: "next_question",
-      candidateName,
-      behaviour,
-    });
+    try {
+      content = await polishSpokenLine({
+        draft,
+        action: "next_question",
+        candidateName,
+        behaviour,
+      });
+    } catch (err) {
+      console.warn("[generateInterviewGreeting] polish failed:", err.message);
+      content = sanitizeSpokenContent(draft);
+    }
   }
 
   return {
     content: content.includes("?") ? content : `${content} ${firstQuestion}`,
     questionNumber: 1,
     totalPlanned: maxQuestions,
-    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel).rigor,
+    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel)
+      .rigor,
   };
 };
 
