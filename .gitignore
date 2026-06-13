@@ -1,5 +1,6 @@
 node_modules/
 .env
+.env.ec2
 dist/
 logs/
 uploads/

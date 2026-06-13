@@ -9,6 +9,7 @@ on:
     branches:
       - main
 
+# only one deploy per branch at a time; if a new one starts, cancel the old one.
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
