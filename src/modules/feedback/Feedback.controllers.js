@@ -23,7 +23,12 @@ const submitInterviewFeedback = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    if (interview.status !== "completed") {
+    const isInterviewFinished =
+      interview.status === "completed" ||
+      interview.status === "analyzed" ||
+      Boolean(interview.completedAt);
+
+    if (!isInterviewFinished) {
       return sendErrorRes(
         res,
         400,
