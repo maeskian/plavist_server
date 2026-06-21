@@ -277,7 +277,10 @@ const getInterviewDetailsByToken = async (req, res) => {
       );
     }
 
-    if (existingInterview.interviewType === "skill_based" && existingInterview.candidateId) {
+    if (
+      existingInterview.interviewType === "skill_based" &&
+      existingInterview.candidateId
+    ) {
       const cand = await Candidate.findById(existingInterview.candidateId);
       if (cand?.generalInterview?.status !== "passed") {
         return sendErrorRes(
@@ -291,7 +294,12 @@ const getInterviewDetailsByToken = async (req, res) => {
         cand.generalInterview?.status === "failed" &&
         isRetryCooldownActive(cand.generalInterview?.retryAvailableAt)
       ) {
-        return sendErrorRes(res, 403, null, "General interview retry on cooldown.");
+        return sendErrorRes(
+          res,
+          403,
+          null,
+          "General interview retry on cooldown.",
+        );
       }
     }
 
@@ -697,9 +705,7 @@ const handleInterviewConversation = async (req, res) => {
       ).select("skills experienceLevel workExperience education");
       return {
         skills:
-          candidate?.skills ||
-          existingInterview.metadata?.skillsCovered ||
-          [],
+          candidate?.skills || existingInterview.metadata?.skillsCovered || [],
         experienceLevel:
           candidate?.experienceLevel ||
           existingInterview.jobId?.experienceLevel ||
@@ -816,9 +822,7 @@ const handleInterviewConversation = async (req, res) => {
       // Optional TTS via Vertex Gemini (non-blocking, non-critical)
       let greetingAudioBase64 = null;
       try {
-        const audioBuffer = await convertTextToSpeech(
-          aiGreeting.content || "",
-        );
+        const audioBuffer = await convertTextToSpeech(aiGreeting.content || "");
         greetingAudioBase64 = audioBuffer.toString("base64");
       } catch (ttsErr) {
         console.error("[Interview] TTS failed (non-critical):", ttsErr.message);

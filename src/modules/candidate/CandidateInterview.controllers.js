@@ -207,7 +207,11 @@ export const getCandidateMentorAnalysis = async (req, res) => {
       "candidateMentorAnalysis.unlockPriceInr": access.unlockPriceInr,
       "candidateMentorAnalysis.requiresPayment": access.requiresPayment,
     };
-    if (mentor.status === "ready" && !access.requiresPayment && !mentor.isUnlocked) {
+    if (
+      mentor.status === "ready" &&
+      !access.requiresPayment &&
+      !mentor.isUnlocked
+    ) {
       policyPatch["candidateMentorAnalysis.isUnlocked"] = true;
       interview.candidateMentorAnalysis.isUnlocked = true;
     }
@@ -218,7 +222,8 @@ export const getCandidateMentorAnalysis = async (req, res) => {
     ) {
       await Interview.findByIdAndUpdate(interview._id, { $set: policyPatch });
       interview.candidateMentorAnalysis.unlockPriceInr = access.unlockPriceInr;
-      interview.candidateMentorAnalysis.requiresPayment = access.requiresPayment;
+      interview.candidateMentorAnalysis.requiresPayment =
+        access.requiresPayment;
     }
 
     return sendSuccessRes(res, 200, "Mentor analysis fetched", {

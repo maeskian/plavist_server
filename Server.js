@@ -4,23 +4,21 @@ import ConnectDB from "./src/config/ConnectDB.js";
 import { assertRazorpayEnvironment } from "./src/config/razorpayEnv.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
 import syncCandidateIndexes from "./src/utils/syncCandidateIndexes.utils.js";
-import { assertBrevoConfigured } from "./src/services/mail.service.js";
-
-//Extra Comment
 
 const PORT = process.env.PORT || 8001;
 
 const start = async () => {
   try {
+    //Utility checking the razorpay environment
     assertRazorpayEnvironment();
-    try {
-      assertBrevoConfigured();
-      console.log("[Brevo] API key and sender email loaded");
-    } catch (brevoErr) {
-      console.warn("[Brevo] Email not configured:", brevoErr.message);
-    }
+    // try {
+    //   //Utility checking the razorpay environment
+    //   console.log("[Brevo] API key and sender email loaded");
+    // } catch (brevoErr) {
+    //   console.warn("[Brevo] Email not configured:", brevoErr.message);
+    // }
     await ConnectDB();
-    await syncCandidateIndexes();
+    // await syncCandidateIndexes();
     await seedSuperAdmin();
     app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);

@@ -3,15 +3,9 @@ import "./config/loadEnv.js";
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
-import path from "path";
-import { fileURLToPath } from "url";
 import appRoutes from "./routes/index.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const corsOrigins = [
-  "https://plavist-client.vercel.app",
   "http://localhost:3000",
   "http://localhost:3001",
   "https://www.plavist.com",
@@ -114,17 +108,7 @@ app.get("/api/health/vertex", async (req, res) => {
   }
 });
 
+//main routes of the application are in app routes
 app.use("/api", appRoutes);
-
-// Legacy local uploads (old records may still reference /uploads/...)
-if (process.env.SERVE_LEGACY_UPLOADS === "true") {
-  const uploadsPath =
-    process.env.NODE_ENV === "production"
-      ? "/tmp/uploads"
-      : path.join(__dirname, "uploads");
-  app.use("/uploads", express.static(uploadsPath));
-}
-
-app.use(express.static(path.join(__dirname, "../static")));
 
 export default app;

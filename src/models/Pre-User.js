@@ -1,0 +1,50 @@
+import { model, Schema } from "mongoose";
+
+const PreUserSchema = new Schema({
+  name: {
+    type: String,
+    required: true,
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true,
+    trim: true,
+    validate: {
+      validator: function (v) {
+        return /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/.test(v);
+      },
+      message: (props) => `${props.value} is not a valid email address!`,
+    },
+  },
+  password: {
+    type: String,
+    required: true,
+    minlength: [8, "Password must be at least 8 characters long"],
+    validate: {
+      validator: function (v) {
+        return /\d/.test(v);
+      },
+      message: (props) => `${props.value} must contain at least one number!`,
+    },
+  },
+  role: {
+    type: String,
+    enum: ["candidate", "admin"],
+    default: "candidate",
+  },
+  isEmailVerified: {
+    type: Boolean,
+    default: false,
+  },
+  //Added the expires option directly inside the Date type
+  createdAt: {
+    type: Date,
+    default: Date.now,
+    expires: 3600, // Deletes the document 1 hour (3600 seconds) after createdAt
+  },
+});
+
+const PreUser = model("PreUser", PreUserSchema);
+export default PreUser;

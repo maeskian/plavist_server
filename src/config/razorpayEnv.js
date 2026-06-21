@@ -5,9 +5,7 @@
 export function assertRazorpayEnvironment() {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
   if (!keyId) {
-    console.warn(
-      "[Razorpay] RAZORPAY_KEY_ID not set — payments will fail until configured.",
-    );
+    console.warn("[Razorpay] RAZORPAY_KEY_ID not set");
     return;
   }
 

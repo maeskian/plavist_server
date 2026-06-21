@@ -18,19 +18,15 @@ import {
 
 const router = Router();
 
+//Super admin routes for getting interview stats
 router.get(
-  "/stats/admin",
+  "/stats/super-admin",
   verifyToken,
   verifyRole("super-admin"),
   getInterviewStatsAdmin,
 );
 
-router.get(
-  "/all",
-  verifyToken,
-  verifyRole("super-admin"),
-  getAllInterviews,
-);
+router.get("/all", verifyToken, verifyRole("super-admin"), getAllInterviews);
 
 router.get("/stats", verifyToken, verifyRole("admin"), getInterviewStats);
 
@@ -74,12 +70,7 @@ router.post(
   handleInterviewConversation,
 );
 
-router.post(
-  "/end/:token",
-  verifyToken,
-  verifyRole("candidate"),
-  endInterview,
-);
+router.post("/end/:token", verifyToken, verifyRole("candidate"), endInterview);
 
 // TTS requires auth so interview tokens cannot be abused for Vertex quota.
 router.post(

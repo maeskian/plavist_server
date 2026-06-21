@@ -11,6 +11,7 @@ import Otp from "../../models/Otp.js";
 import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
+import PreUser from "../../models/Pre-User.js";
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
@@ -26,7 +27,7 @@ const sendOtpEmail = async (email, otp, name = "") => {
 //Controller for user registration
 const register = async (req, res) => {
   try {
-    const { name, email, password, role = "admin" } = req.body;
+    const { name, email, password, role = "candiate" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
         res,
@@ -42,23 +43,15 @@ const register = async (req, res) => {
 
     const hasedPassword = await bcrypt.hash(password, 10);
 
-    const newUser = new User({ name, email, password: hasedPassword, role });
+    const newUser = new PreUser({ name, email, password: hasedPassword, role });
     await newUser.save();
-
-    if (role === "candidate") {
-      await Candidate.create({
-        userId: newUser._id,
-        contactEmail: email,
-        profileStatus: "PROFILE_INCOMPLETE",
-      });
-    }
 
     const otp = generateOTP();
 
     const newOtp = new Otp({
       email,
       otp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
     await newOtp.save();
 
@@ -78,6 +71,55 @@ const register = async (req, res) => {
   }
 };
 
+//Controller for email verification
+const verifyEmail = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return sendValidationRes(res, null, "Email and OTP are required");
+    }
+
+    const existingOtp = await Otp.findOne({ email, otp });
+    if (!existingOtp) {
+      return sendErrorRes(res, 400, null, "Invalid OTP");
+    }
+
+    if (existingOtp.expiresAt < new Date()) {
+      return sendErrorRes(res, 400, null, "OTP has expired");
+    }
+
+    const preUser = await PreUser.findOneAndUpdate(
+      { email },
+      { isEmailVerified: true },
+    );
+
+    //Now this pre-user is ready to be converted to a full user.
+
+    const newUser = await User.create({
+      name: preUser.name,
+      email: preUser.email,
+      password: preUser.password,
+      role: preUser.role,
+      isEmailVerified: true,
+    });
+
+    if (newUser.role === "candidate") {
+      await Candidate.create({
+        userId: newUser._id,
+        contactEmail: newUser.email,
+        profileStatus: "PROFILE_INCOMPLETE",
+      });
+    }
+
+    await Otp.deleteMany({ email });
+    await PreUser.deleteOne({ email });
+    sendSuccessRes(res, 200, "Email verified successfully, Login Now");
+  } catch (error) {
+    console.error("Error in verifyEmail controller:", error);
+    sendErrorRes(res, 500, error, "Failed to verify email");
+  }
+};
+
 //Controller for user login
 const login = async (req, res) => {
   try {
@@ -88,12 +130,27 @@ const login = async (req, res) => {
 
     const user = await User.findOne({ email });
     if (!user) {
-      return sendErrorRes(res, 400, null, "Invalid email or password");
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "User with this email does not exist",
+      );
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return sendErrorRes(res, 400, null, "Invalid email or password");
+    }
+
+    const existingToken = req.headers.authorization?.split(" ")[1];
+    if (existingToken) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "User is already logged in from another device",
+      );
     }
 
     const token = generateToken({
@@ -126,32 +183,6 @@ const logout = async (req, res) => {
   }
 };
 
-//Controller for email verification
-const verifyEmail = async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
-      return sendValidationRes(res, null, "Email and OTP are required");
-    }
-
-    const existingOtp = await Otp.findOne({ email, otp });
-    if (!existingOtp) {
-      return sendErrorRes(res, 400, null, "Invalid OTP");
-    }
-
-    if (existingOtp.expiresAt < new Date()) {
-      return sendErrorRes(res, 400, null, "OTP has expired");
-    }
-
-    await User.findOneAndUpdate({ email }, { isEmailVerified: true });
-    await Otp.deleteMany({ email });
-    sendSuccessRes(res, 200, "Email verified successfully");
-  } catch (error) {
-    console.error("Error in verifyEmail controller:", error);
-    sendErrorRes(res, 500, error, "Failed to verify email");
-  }
-};
-
 //Controller for forgot password
 const forgotPassword = async (req, res) => {
   try {
@@ -175,7 +206,7 @@ const forgotPassword = async (req, res) => {
     const newOtp = new Otp({
       email,
       otp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
     await newOtp.save();
 
@@ -246,7 +277,7 @@ const resendOtp = async (req, res) => {
     const newOtp = new Otp({
       email,
       otp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
     await newOtp.save();
 

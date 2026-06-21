@@ -16,6 +16,7 @@
   "license": "ISC",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1049.0",
+    "@aws-sdk/client-ses": "^3.1073.0",
     "@aws-sdk/s3-request-presigner": "^3.1053.0",
     "@google/genai": "^2.6.0",
     "@upstash/redis": "^1.37.0",

@@ -42,6 +42,7 @@ const interviewSchema = new Schema(
       enum: ["pending", "in_progress", "completed", "analyzed"],
       default: "pending",
     },
+    interviewVideoUrl: { type: String, default: null },
     scheduledAt: { type: Date, default: null },
     interviewNotes: { type: String, default: "" },
     metadata: { type: Schema.Types.Mixed, default: {} },

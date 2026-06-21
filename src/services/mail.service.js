@@ -1,12 +1,83 @@
 // Plavist Email Service — minimal monochrome templates (matches plavist_client)
-// Brevo API: brevo.com → verified sender → BREVO_API_KEY + EMAIL_USER in .env
+// AWS SES Integration replacing legacy Brevo configuration
 
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
+import dotenv from "dotenv";
 
-const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+dotenv.config();
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+// AWS SES Core Transport (Replaces old Brevo API Fetch Call)
+
+// Initialize AWS SES client targeting Europe (Stockholm)
+const sesClient = new SESClient({
+  region: "eu-north-1",
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+  },
+});
+
+const getSenderEmail = () => {
+  const email = process.env.EMAIL_USER?.trim();
+  if (!email) {
+    throw new Error("EMAIL_USER is missing in .env config.");
+  }
+  return email;
+};
+
+const awsSesSend = async ({ to, subject, html, replyTo }) => {
+  const senderEmail = getSenderEmail();
+  const senderName = process.env.EMAIL_SENDER_NAME || "Plavist";
+
+  // Build the SES structural input parameters
+  const params = {
+    Destination: {
+      ToAddresses: [to],
+    },
+    Message: {
+      Body: {
+        Html: {
+          Charset: "UTF-8",
+          Data: html,
+        },
+      },
+      Subject: {
+        Charset: "UTF-8",
+        Data: subject,
+      },
+    },
+    // Formatted cleanly: "Plavist <no-reply@plavist.com>"
+    Source: `${senderName} <${senderEmail}>`,
+  };
+
+  if (replyTo) {
+    params.ReplyToAddresses = [replyTo];
+  }
+
+  try {
+    const command = new SendEmailCommand(params);
+    const result = await sesClient.send(command);
+    return result;
+  } catch (error) {
+    console.error("AWS SES Transport Error:", error.message);
+    throw new Error(`Email dispatch failed via AWS SES: ${error.message}`);
+  }
+};
+
+export const assertSESConfigured = () => {
+  if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
+    throw new Error(
+      "Critical AWS IAM credential configuration values are missing.",
+    );
+  }
+  getSenderEmail();
+  return true;
+};
 
 /** Monochrome palette — plavist_client dark default (no white surfaces) */
 const BRAND = {
@@ -212,81 +283,6 @@ function emailLayout({ eyebrow, title, bodyHtml, footerNote }) {
 }
 
 // ============================================================================
-// Brevo transport
-// ============================================================================
-
-const getBrevoApiKey = () => {
-  const key = process.env.BREVO_API_KEY?.trim();
-  if (!key) {
-    throw new Error(
-      "BREVO_API_KEY is missing. Add it to plavist_sever/.env and restart the server.",
-    );
-  }
-  if (!key.startsWith("xkeysib-")) {
-    throw new Error(
-      "BREVO_API_KEY must start with xkeysib- (create it in Brevo → SMTP & API → API keys).",
-    );
-  }
-  return key;
-};
-
-const getSenderEmail = () => {
-  const email = process.env.EMAIL_USER?.trim();
-  if (!email) {
-    throw new Error(
-      "EMAIL_USER is missing. Use a sender email verified in Brevo → Senders.",
-    );
-  }
-  return email;
-};
-
-const brevoSend = async ({ to, subject, html, replyTo }) => {
-  const apiKey = getBrevoApiKey();
-  const senderEmail = getSenderEmail();
-
-  const payload = {
-    sender: {
-      name: process.env.EMAIL_SENDER_NAME || "Plavist",
-      email: senderEmail,
-    },
-    to: [{ email: to }],
-    subject,
-    htmlContent: html,
-  };
-
-  if (replyTo) {
-    payload.replyTo = { email: replyTo };
-  }
-
-  const res = await fetch(BREVO_API_URL, {
-    method: "POST",
-    headers: {
-      "api-key": apiKey,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    console.error(`Brevo Error ${res.status}:`, body);
-    if (res.status === 401) {
-      throw new Error(
-        "Brevo rejected the API key (401). In Brevo: SMTP & API → API Keys → create a new key, paste into BREVO_API_KEY, restart server. Also verify EMAIL_USER as a sender.",
-      );
-    }
-    throw new Error(`Email failed: ${res.status}`);
-  }
-};
-
-export const assertBrevoConfigured = () => {
-  getBrevoApiKey();
-  getSenderEmail();
-  return true;
-};
-
-// ============================================================================
 // 1. OTP / Email verification
 // ============================================================================
 export const sendOtpEmail = async (
@@ -307,13 +303,13 @@ export const sendOtpEmail = async (
     ${emailOtpBlock(otp)}
     ${emailMuted("This code expires in <strong>10 minutes</strong>.")}
     ${emailPanel(
-      "<strong style=\"font-weight:600;\">Security</strong><br /><span style=\"color:" +
+      '<strong style="font-weight:600;">Security</strong><br /><span style="color:' +
         BRAND.muted +
         ';">Never share this code. Plavist will never ask for it by phone or chat.</span>',
     )}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to: email,
     subject: "Your Plavist verification code",
     html: emailLayout({
@@ -338,7 +334,9 @@ export const sendInterviewInviteEmail = async ({
   jobDescription,
 }) => {
   const scheduledBlock = scheduledAt
-    ? emailMetaTable([["Scheduled", escapeHtml(new Date(scheduledAt).toLocaleString())]])
+    ? emailMetaTable([
+        ["Scheduled", escapeHtml(new Date(scheduledAt).toLocaleString())],
+      ])
     : "";
 
   const jobSnippet =
@@ -359,7 +357,7 @@ export const sendInterviewInviteEmail = async ({
     ${scheduledBlock}
     ${jobSnippet}
     ${emailPanel(
-      "<strong style=\"font-weight:600;\">Interview details</strong><br />" +
+      '<strong style="font-weight:600;">Interview details</strong><br />' +
         '<span style="color:' +
         BRAND.muted +
         ';">Duration about 15–20 minutes · Voice and text · Stable connection recommended</span>',
@@ -376,7 +374,7 @@ export const sendInterviewInviteEmail = async ({
     ${emailMuted("Your interview link stays active for <strong>7 days</strong>.")}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: `Interview invitation — ${jobTitle}`,
     html: emailLayout({
@@ -401,7 +399,7 @@ export const sendGeneralInterviewInviteEmail = async ({
       "Complete your general assessment interview to join the Plavist talent pool and get matched with roles that fit your profile.",
     )}
     ${emailPanel(
-      "<strong style=\"font-weight:600;\">After you pass</strong><br />" +
+      '<strong style="font-weight:600;">After you pass</strong><br />' +
         emailList(
           [
             "Browse published jobs and apply in one click",
@@ -415,7 +413,7 @@ export const sendGeneralInterviewInviteEmail = async ({
     ${emailMuted("Takes about 15–20 minutes. Link valid for 7 days.")}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: "Complete your Plavist general interview",
     html: emailLayout({
@@ -444,7 +442,10 @@ export const sendInterviewCompleteEmail = async ({
     ${emailMetaTable([
       ["Position", escapeHtml(jobTitle)],
       ["Company", escapeHtml(companyName)],
-      ["Duration", timeTaken ? `${escapeHtml(String(timeTaken))} min` : "Recorded"],
+      [
+        "Duration",
+        timeTaken ? `${escapeHtml(String(timeTaken))} min` : "Recorded",
+      ],
     ])}
     ${emailDivider()}
     ${emailParagraph("<strong>What happens next</strong>")}
@@ -452,11 +453,11 @@ export const sendInterviewCompleteEmail = async ({
       "Our AI is analyzing your responses. The hiring team typically reviews results within 24–48 hours. You will be notified by email and in your dashboard when there is an update.",
     )}
     ${emailPanel(
-      'If you advance, you will receive next-step instructions here. You can track status anytime in your Plavist dashboard.',
+      "If you advance, you will receive next-step instructions here. You can track status anytime in your Plavist dashboard.",
     )}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: `Interview complete — ${jobTitle}`,
     html: emailLayout({
@@ -499,17 +500,20 @@ export const sendAnalysisReadyEmail = async ({
     ${emailParagraph(`Hi <strong>${escapeHtml(userName)}</strong>,`)}
     ${emailParagraph(intro)}
     ${emailPanel(
-      "<strong style=\"font-weight:600;\">In your report</strong>" + emailList(reportBullets),
+      '<strong style="font-weight:600;">In your report</strong>' +
+        emailList(reportBullets),
     )}
     ${emailButton(dashboardUrl, isRecruiter ? "Review analysis" : "View my report")}
     ${
       isRecruiter
-        ? emailMuted("Compare candidates side by side from your recruiter dashboard.")
+        ? emailMuted(
+            "Compare candidates side by side from your recruiter dashboard.",
+          )
         : emailMuted("Use the feedback to prepare for your next interview.")
     }
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: isRecruiter
       ? `Candidate analysis ready — ${jobTitle}`
@@ -536,12 +540,15 @@ export const sendCandidateWelcomeEmail = async ({
       "Welcome to Plavist. We help you practice interviews, apply to roles, and receive structured feedback so you can improve with every round.",
     )}
     ${emailParagraph("<strong>Get started</strong>")}
-    ${emailList([
-      "Complete your profile and skills",
-      "Take the general assessment interview",
-      "Browse jobs and apply to matches",
-      "Review AI mentor reports after each interview",
-    ], true)}
+    ${emailList(
+      [
+        "Complete your profile and skills",
+        "Take the general assessment interview",
+        "Browse jobs and apply to matches",
+        "Review AI mentor reports after each interview",
+      ],
+      true,
+    )}
     ${emailButton(verificationUrl, "Go to dashboard")}
     ${emailDivider()}
     ${emailMuted(
@@ -549,7 +556,7 @@ export const sendCandidateWelcomeEmail = async ({
     )}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: "Welcome to Plavist",
     html: emailLayout({
@@ -588,7 +595,7 @@ export const sendRecruiterWelcomeEmail = async ({
       ],
       true,
     )}
-    ${emailButton(setupUrl, "Set up company")}
+    ${setupUrl ? emailButton(setupUrl, "Set up company") : ""}
     ${emailDivider()}
     ${emailParagraph("<strong>Platform capabilities</strong>")}
     ${emailMetaTable([
@@ -599,7 +606,7 @@ export const sendRecruiterWelcomeEmail = async ({
     ])}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: "Welcome to Plavist Recruiter",
     html: emailLayout({
@@ -642,7 +649,7 @@ export const sendApplicationReceivedEmail = async ({
     ${emailMuted("Initial screening usually completes within 24 hours.")}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: `Application received — ${jobTitle}`,
     html: emailLayout({
@@ -686,7 +693,7 @@ export const sendOfferEmail = async ({
     ${emailMuted("Reach out to the hiring team if you have any questions.")}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: `Offer — ${jobTitle} at ${companyName}`,
     html: emailLayout({
@@ -712,7 +719,7 @@ const simpleEmail = async ({
   footerNote,
 }) => {
   const cta = ctaUrl ? emailButton(ctaUrl, ctaLabel || "Continue") : "";
-  await brevoSend({
+  await awsSesSend({
     to,
     subject,
     html: emailLayout({
@@ -825,7 +832,7 @@ export const sendRejectionWithReportEmail = async ({
     ${emailButton(reportUrl, "View analysis report")}
   `;
 
-  await brevoSend({
+  await awsSesSend({
     to,
     subject: `Interview feedback — ${jobTitle}`,
     html: emailLayout({
@@ -852,4 +859,5 @@ export default {
   sendSkillFailEmail,
   sendNewJobMatchEmail,
   sendRejectionWithReportEmail,
+  assertSESConfigured,
 };
