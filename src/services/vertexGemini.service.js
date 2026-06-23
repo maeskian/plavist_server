@@ -6,7 +6,10 @@
  * Console: project Plavist-MVP, location us-central1.
  */
 import { GoogleGenAI } from "@google/genai";
-import { safeJsonParse, extractLooseJsonFields } from "../utils/safeJsonParse.utils.js";
+import {
+  safeJsonParse,
+  extractLooseJsonFields,
+} from "../utils/safeJsonParse.utils.js";
 import {
   VERTEX_FAST_MODEL,
   VERTEX_TEXT_MODEL,
@@ -139,7 +142,8 @@ export const geminiGenerateJson = async (opts) => {
     try {
       return safeJsonParse(retryText);
     } catch (secondErr) {
-      const loose = extractLooseJsonFields(retryText) || extractLooseJsonFields(text);
+      const loose =
+        extractLooseJsonFields(retryText) || extractLooseJsonFields(text);
       if (loose) {
         console.warn("[Vertex Gemini] Using loose field extraction fallback");
         return loose;

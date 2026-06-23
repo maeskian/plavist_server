@@ -55,7 +55,7 @@ router.post(
   startSkillInterview,
 );
 
-//This is for general based interview
+//This is for general based interview just to start
 router.post(
   "/general/start",
   verifyToken,

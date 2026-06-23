@@ -722,8 +722,9 @@ const handleInterviewConversation = async (req, res) => {
       interviewId: existingInterview._id.toString(),
     });
     const hasAiMessages =
-      existingConversationDoc?.messages?.some((m) => m.role === "ai") ?? false;
+      existingConversationDoc?.messages?.some((m) => m.role === "ai") ?? false; //Checcking if we have any message of AI to the user
 
+    //IN case we don't have above AI message we need interview start
     const needsInterviewStart =
       existingInterview.status === "pending" ||
       (existingInterview.status === "in_progress" && !hasAiMessages);
@@ -750,6 +751,7 @@ const handleInterviewConversation = async (req, res) => {
       }
 
       let aiGreeting;
+
       try {
         aiGreeting = await generateInterviewGreeting({
           jobTitle: existingInterview.jobId?.title || null,
@@ -765,38 +767,32 @@ const handleInterviewConversation = async (req, res) => {
           interviewType,
           candidateContext,
         });
+
+        // Force an error manually if the LLM output comes back empty
+        if (!aiGreeting?.content?.trim()) {
+          throw new Error("EMPTY_LLM_RESPONSE");
+        }
       } catch (greetingErr) {
         console.error(
           "[Interview] Greeting generation failed:",
           greetingErr.message,
         );
-        if (existingInterview.status === "in_progress") {
-          existingInterview.status = "pending";
-          existingInterview.startedAt = null;
-          existingInterview.questionsAsked = 0;
-          await existingInterview.save();
-        }
-        return sendErrorRes(
-          res,
-          503,
-          greetingErr,
-          "Could not start the interview. Please try again in a moment.",
-        );
-      }
 
-      if (!aiGreeting?.content?.trim()) {
+        // Single, unified database cleanup block
         if (existingInterview.status === "in_progress") {
           existingInterview.status = "pending";
           existingInterview.startedAt = null;
           existingInterview.questionsAsked = 0;
           await existingInterview.save();
         }
-        return sendErrorRes(
-          res,
-          503,
-          null,
-          "Could not start the interview. Please try again in a moment.",
-        );
+
+        // Determine user-friendly error message based on error type
+        const errorMsg =
+          greetingErr.message === "EMPTY_LLM_RESPONSE"
+            ? "Interviewer failed to generate a valid response."
+            : "Could not start the interview. Please try again in a moment.";
+
+        return sendErrorRes(res, 503, greetingErr, errorMsg);
       }
 
       existingInterview.status = "in_progress";
@@ -1370,6 +1366,7 @@ const startSkillInterview = async (req, res) => {
   }
 };
 
+//The work of this is to call the  restartGeneralInterviewForCandidate which can initialise the values in the candiate schema
 const startGeneralInterview = async (req, res) => {
   try {
     const candidate = await Candidate.findOne({ userId: req.user.id });
