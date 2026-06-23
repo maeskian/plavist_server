@@ -8,7 +8,6 @@ const PreUserSchema = new Schema({
   email: {
     type: String,
     required: true,
-    unique: true,
     lowercase: true,
     trim: true,
     validate: {
@@ -31,20 +30,22 @@ const PreUserSchema = new Schema({
   },
   role: {
     type: String,
-    enum: ["candidate", "admin"],
+    enum: ["candidate", "recruiter", "admin"], // Added "recruiter" here
     default: "candidate",
   },
   isEmailVerified: {
     type: Boolean,
     default: false,
   },
-  //Added the expires option directly inside the Date type
   createdAt: {
     type: Date,
     default: Date.now,
-    expires: 3600, // Deletes the document 1 hour (3600 seconds) after createdAt
+    expires: 1800,
   },
 });
+
+// FIXED SYNTAX ERROR: Added ".index" here
+PreUserSchema.index({ email: 1, role: 1 }, { unique: true });
 
 const PreUser = model("PreUser", PreUserSchema);
 export default PreUser;

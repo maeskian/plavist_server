@@ -38,7 +38,7 @@ const register = async (req, res) => {
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return sendErrorRes(res, 400, null, "User already exists");
+      return sendErrorRes(res, 400, null, "User already exists! Login now");
     }
 
     const hasedPassword = await bcrypt.hash(password, 10);
@@ -74,8 +74,9 @@ const register = async (req, res) => {
 //Controller for email verification
 const verifyEmail = async (req, res) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
+    const { email, otp, role } = req.body;
+    console.log("Email and OTP: ", email, otp, role);
+    if (!email || !otp || !role) {
       return sendValidationRes(res, null, "Email and OTP are required");
     }
 
@@ -89,12 +90,14 @@ const verifyEmail = async (req, res) => {
     }
 
     const preUser = await PreUser.findOneAndUpdate(
-      { email },
+      { email, role },
       { isEmailVerified: true },
+      { new: true },
     );
 
-    //Now this pre-user is ready to be converted to a full user.
+    console.log("User", preUser);
 
+    //Now this pre-user is ready to be converted to a full user.
     const newUser = await User.create({
       name: preUser.name,
       email: preUser.email,
@@ -141,16 +144,6 @@ const login = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return sendErrorRes(res, 400, null, "Invalid email or password");
-    }
-
-    const existingToken = req.headers.authorization?.split(" ")[1];
-    if (existingToken) {
-      return sendErrorRes(
-        res,
-        400,
-        null,
-        "User is already logged in from another device",
-      );
     }
 
     const token = generateToken({
@@ -254,12 +247,12 @@ const resetPassword = async (req, res) => {
 //Controller for resending OTP
 const resendOtp = async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email, role } = req.body;
     if (!email) {
       return sendValidationRes(res, null, "Email is required");
     }
 
-    const user = await User.findOne({ email });
+    const user = await PreUser.findOne({ email, role });
     if (!user) {
       return sendErrorRes(
         res,

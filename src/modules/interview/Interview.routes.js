@@ -26,14 +26,19 @@ router.get(
   getInterviewStatsAdmin,
 );
 
+//Super Admin Routes for getting all interview
+router.get("/", verifyToken, verifyRole("super-admin"), getAllInterviews);
+
+//Super admin route for getting all interviews
 router.get("/all", verifyToken, verifyRole("super-admin"), getAllInterviews);
 
+//Get Interview Stats for Admin for his company profiles
 router.get("/stats", verifyToken, verifyRole("admin"), getInterviewStats);
 
+//Get all Interview for the company of a person
 router.get("/company", verifyToken, verifyRole("admin"), getCompanyInterviews);
 
-router.get("/", verifyToken, verifyRole("admin"), getAllInterviews);
-
+//Get All Interview by ID TODO: Make sure you make this secure
 router.get(
   "/detail/:interviewId",
   verifyToken,
@@ -41,6 +46,7 @@ router.get(
   getInterviewById,
 );
 
+//This is for skill based Interview for starting
 router.post(
   "/skill/start",
   verifyToken,
@@ -49,6 +55,7 @@ router.post(
   startSkillInterview,
 );
 
+//This is for general based interview
 router.post(
   "/general/start",
   verifyToken,
@@ -56,6 +63,7 @@ router.post(
   startGeneralInterview,
 );
 
+//This is for getting interview from token for candidate
 router.get(
   "/:token",
   verifyToken,
@@ -63,6 +71,7 @@ router.get(
   getInterviewDetailsByToken,
 );
 
+//Main Controller for starting and handling Interview conversation
 router.post(
   "/conversation/:token",
   verifyToken,
