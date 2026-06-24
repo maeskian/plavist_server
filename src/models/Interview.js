@@ -130,7 +130,6 @@ const interviewSchema = new Schema(
           {
             title: String,
             url: String,
-            // Field name "type" must use explicit schema form or Mongoose treats this array as [String].
             type: { type: String, default: "article" },
             whyRecommended: String,
             isFree: { type: Boolean, default: true },
@@ -139,6 +138,19 @@ const interviewSchema = new Schema(
         practicePrompts: [String],
         interviewTips: [String],
       },
+    },
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // FIXED: Placed at the ROOT level of the schema where it belongs
+    // ─────────────────────────────────────────────────────────────────────────
+    cachedContext: {
+      candidateContext: {
+        skills: { type: [String], default: [] },
+        experienceLevel: { type: String, default: null },
+        workExperience: { type: Array, default: [] },
+        education: { type: Array, default: [] },
+      },
+      interviewSettings: { type: Object, default: null },
     },
   },
   { timestamps: true, versionKey: false },

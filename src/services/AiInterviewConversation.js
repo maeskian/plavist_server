@@ -74,7 +74,10 @@ const buildInterviewContextBlock = ({
   candidateContext,
   companyName,
 }) => {
-  const difficulty = getInterviewDifficultyProfile(interviewType, experienceLevel);
+  const difficulty = getInterviewDifficultyProfile(
+    interviewType,
+    experienceLevel,
+  );
   const profileBlock = formatCandidateContext(candidateContext || { skills });
 
   const jobBlock =
@@ -112,7 +115,10 @@ const generateDynamicMainQuestion = async ({
   previousQuestions = [],
   regenerationAttempt = 0,
 }) => {
-  const difficulty = getInterviewDifficultyProfile(interviewType, experienceLevel);
+  const difficulty = getInterviewDifficultyProfile(
+    interviewType,
+    experienceLevel,
+  );
   const focusHint = getQuestionFocusHint(
     interviewType,
     questionNumber,
@@ -130,9 +136,7 @@ const generateDynamicMainQuestion = async ({
 
   const priorList =
     previousQuestions.length > 0
-      ? previousQuestions
-          .map((q, i) => `${i + 1}. ${q}`)
-          .join("\n")
+      ? previousQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")
       : "None yet — this is the first question.";
 
   const antiRepeatExtra =
@@ -197,7 +201,11 @@ Return ONLY JSON: {"question":"..."}`;
 const generateUniqueMainQuestion = async (params) => {
   const dedupePool = params.dedupePool || params.previousQuestions || [];
 
-  for (let attempt = 0; attempt < MAX_QUESTION_REGENERATION_ATTEMPTS; attempt++) {
+  for (
+    let attempt = 0;
+    attempt < MAX_QUESTION_REGENERATION_ATTEMPTS;
+    attempt++
+  ) {
     const question = await generateDynamicMainQuestion({
       ...params,
       regenerationAttempt: attempt,
@@ -220,7 +228,10 @@ const generateUniqueMainQuestion = async (params) => {
       "UNIQUE TOPIC REQUIRED — avoid all prior themes entirely.",
     ],
   });
-  return fallback || "Could you walk me through a specific project where your decisions made a measurable difference?";
+  return (
+    fallback ||
+    "Could you walk me through a specific project where your decisions made a measurable difference?"
+  );
 };
 
 /**
@@ -392,51 +403,51 @@ JSON only:
 /**
  * Polish a scripted line into natural speech (optional LLM pass).
  */
-const polishSpokenLine = async ({
-  draft,
-  action,
-  candidateName,
-  behaviour,
-}) => {
-  if (!draft || action === "end" || action === "prompt_end") {
-    return sanitizeSpokenContent(draft);
-  }
+// const polishSpokenLine = async ({
+//   draft,
+//   action,
+//   candidateName,
+//   behaviour,
+// }) => {
+//   if (!draft || action === "end" || action === "prompt_end") {
+//     return sanitizeSpokenContent(draft);
+//   }
 
-  const prompt = `Rewrite this interviewer line to sound warm, human, and professional.
-Candidate name: ${candidateName}
-Tone: ${behaviour}
-Rules:
-- Keep the SAME meaning and the SAME question (do not change topics).
-- One short acknowledgment if needed, then the question.
-- Must end with "?" if this is a question.
-- Never mention scores or say the candidate is struggling.
-- Max 2 sentences.
-- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
+//   const prompt = `Rewrite this interviewer line to sound warm, human, and professional.
+// Candidate name: ${candidateName}
+// Tone: ${behaviour}
+// Rules:
+// - Keep the SAME meaning and the SAME question (do not change topics).
+// - One short acknowledgment if needed, then the question.
+// - Must end with "?" if this is a question.
+// - Never mention scores or say the candidate is struggling.
+// - Max 2 sentences.
+// - ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
 
-Draft:
-${draft}
+// Draft:
+// ${draft}
 
-Return ONLY JSON: {"content":"..."}`;
+// Return ONLY JSON: {"content":"..."}`;
 
-  try {
-    const response = await interviewGeminiChat({
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
-        },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.4,
-      max_tokens: 200,
-    });
-    const data = safeJsonParse(response.choices[0].message.content);
-    return sanitizeSpokenContent(data.content || draft);
-  } catch {
-    return sanitizeSpokenContent(draft);
-  }
-};
+//   try {
+//     const response = await interviewGeminiChat({
+//       response_format: { type: "json_object" },
+//       messages: [
+//         {
+//           role: "system",
+//           content: `${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
+//         },
+//         { role: "user", content: prompt },
+//       ],
+//       temperature: 0.4,
+//       max_tokens: 200,
+//     });
+//     const data = safeJsonParse(response.choices[0].message.content);
+//     return sanitizeSpokenContent(data.content || draft);
+//   } catch {
+//     return sanitizeSpokenContent(draft);
+//   }
+// };
 
 /**
  * Build follow-up question on current topic only.
@@ -523,26 +534,16 @@ export const generateInterviewGreeting = async ({
       dedupePool: [],
     });
   } catch (err) {
-    console.warn("[generateInterviewGreeting] question gen failed:", err.message);
+    console.warn(
+      "[generateInterviewGreeting] question gen failed:",
+      err.message,
+    );
     firstQuestion = getFallbackInterviewQuestion(1);
   }
 
   const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
 
   let content = sanitizeSpokenContent(draft);
-  if (INTERVIEW_POLISH_SPOKEN) {
-    try {
-      content = await polishSpokenLine({
-        draft,
-        action: "next_question",
-        candidateName,
-        behaviour,
-      });
-    } catch (err) {
-      console.warn("[generateInterviewGreeting] polish failed:", err.message);
-      content = sanitizeSpokenContent(draft);
-    }
-  }
 
   return {
     content: content.includes("?") ? content : `${content} ${firstQuestion}`,
@@ -577,7 +578,8 @@ export const generateNextInterviewMessage = async ({
   const mainQuestionTexts = extractMainQuestionTexts(messages);
   const mergedContext = {
     ...candidateContext,
-    skills: Array.isArray(skills) && skills.length ? skills : candidateContext.skills,
+    skills:
+      Array.isArray(skills) && skills.length ? skills : candidateContext.skills,
   };
 
   const decision = resolveInterviewAction({
@@ -601,11 +603,15 @@ export const generateNextInterviewMessage = async ({
         behaviour,
         followUpNumber: state.followUpsOnCurrent + 1,
       });
-      if (isDuplicateQuestion(followUp, dedupePool, DUPLICATE_QUESTION_THRESHOLD)) {
+      if (
+        isDuplicateQuestion(followUp, dedupePool, DUPLICATE_QUESTION_THRESHOLD)
+      ) {
         return {
           content: "",
           actionOverride:
-            mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question",
+            mainQuestionsAsked >= maxQuestions - 1
+              ? "prompt_end"
+              : "next_question",
         };
       }
       return { content: followUp };
@@ -638,15 +644,6 @@ export const generateNextInterviewMessage = async ({
         behaviour,
       });
 
-      if (INTERVIEW_POLISH_SPOKEN) {
-        line = await polishSpokenLine({
-          draft: line,
-          action: "next_question",
-          candidateName,
-          behaviour,
-        });
-      }
-
       if (isDuplicateQuestion(line, dedupePool, DUPLICATE_QUESTION_THRESHOLD)) {
         const freshQuestion = await generateUniqueMainQuestion({
           interviewType,
@@ -663,7 +660,8 @@ export const generateNextInterviewMessage = async ({
           dedupePool,
         });
         line = state.wantsSkip
-          ? getSkipAcknowledgment("next_question", freshQuestion) || freshQuestion
+          ? getSkipAcknowledgment("next_question", freshQuestion) ||
+            freshQuestion
           : `Thanks for sharing that. ${freshQuestion}`;
       }
 
@@ -707,7 +705,9 @@ export const generateNextInterviewMessage = async ({
       previousQuestions: mainQuestionTexts,
       dedupePool,
     });
-    content = sanitizeSpokenContent(`Thanks for sharing that. ${freshQuestion}`);
+    content = sanitizeSpokenContent(
+      `Thanks for sharing that. ${freshQuestion}`,
+    );
     questionNumber = mainQuestionsAsked + 1;
   }
 
@@ -729,7 +729,8 @@ export const generateNextInterviewMessage = async ({
     action,
     evaluation,
     questionNumber,
-    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel).rigor,
+    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel)
+      .rigor,
     decisionReason: decision.reason,
   };
 };
