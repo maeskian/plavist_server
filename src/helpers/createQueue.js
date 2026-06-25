@@ -16,6 +16,9 @@ const processors = {
   "ai-final-analysis-queue": async (data) => {
     await processFinalAnalysis(data);
   },
+  "ai-interview-answer-analysis": async (data) => {
+    await processScoringAnalysis(data);
+  },
   "ai-candidate-mentor-analysis-queue": async (data) => {
     await processCandidateMentorAnalysis(data);
   },
@@ -44,9 +47,7 @@ export function createQueue(name) {
       processor(data)
         .then(() => {
           const ms = Date.now() - startedAt;
-          console.log(
-            `[Queue] ✅ Completed "${name}/${jobName}" in ${ms}ms`,
-          );
+          console.log(`[Queue] ✅ Completed "${name}/${jobName}" in ${ms}ms`);
         })
         .catch((err) => {
           const ms = Date.now() - startedAt;

@@ -14,7 +14,9 @@ import {
   getInterviewById,
   startSkillInterview,
   startGeneralInterview,
+  uploadInterviewVideo,
 } from "./Interview.controllers.js";
+import upload, { videoUpload } from "../../middlewares/upload.middleware.js";
 
 const router = Router();
 
@@ -77,6 +79,14 @@ router.post(
   verifyToken,
   verifyRole("candidate"),
   handleInterviewConversation,
+);
+
+router.post(
+  "/upload/video/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  videoUpload.single("video"),
+  uploadInterviewVideo,
 );
 
 router.post("/end/:token", verifyToken, verifyRole("candidate"), endInterview);

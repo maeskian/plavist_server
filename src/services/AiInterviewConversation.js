@@ -99,244 +99,9 @@ ${jobBlock ? `\nRole context:\n${jobBlock}` : ""}`;
 };
 
 /**
- * Generate a unique main interview question dynamically (no question bank).
- */
-const generateDynamicMainQuestion = async ({
-  interviewType,
-  questionNumber,
-  maxQuestions,
-  jobTitle,
-  jobDescription,
-  experienceLevel,
-  skills,
-  candidateName,
-  companyName,
-  candidateContext,
-  previousQuestions = [],
-  regenerationAttempt = 0,
-}) => {
-  const difficulty = getInterviewDifficultyProfile(
-    interviewType,
-    experienceLevel,
-  );
-  const focusHint = getQuestionFocusHint(
-    interviewType,
-    questionNumber,
-    maxQuestions,
-  );
-  const contextBlock = buildInterviewContextBlock({
-    interviewType,
-    jobTitle,
-    jobDescription,
-    experienceLevel,
-    skills,
-    candidateContext,
-    companyName,
-  });
-
-  const priorList =
-    previousQuestions.length > 0
-      ? previousQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")
-      : "None yet — this is the first question.";
-
-  const antiRepeatExtra =
-    regenerationAttempt > 0
-      ? `\nCRITICAL: Your last attempt was too similar to a prior question. Pick a COMPLETELY DIFFERENT topic and wording. Attempt ${regenerationAttempt + 1}.`
-      : "";
-
-  const prompt = `${contextBlock}
-
-You are generating main question ${questionNumber} of ${maxQuestions} for candidate ${candidateName || "the candidate"}.
-
-THEMATIC FOCUS FOR THIS SLOT: ${focusHint}
-
-QUESTIONS ALREADY ASKED IN THIS INTERVIEW (do NOT repeat or rephrase these):
-${priorList}
-
-RULES:
-- Generate exactly ONE new interview question.
-- Must be semantically distinct from all prior questions.
-- ${difficulty.depth}
-- Do NOT lower difficulty based on hypothetical weak answers — maintain ${difficulty.rigor} rigor.
-- Avoid generic HR clichés.
-- Reference candidate skills or experience when relevant.
-- Spoken-friendly, max 2 sentences, must end with "?"
-${antiRepeatExtra}
-
-Return ONLY JSON: {"question":"..."}`;
-
-  try {
-    const response = await interviewGeminiChat({
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION}`,
-        },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.65 + regenerationAttempt * 0.1,
-      max_tokens: 220,
-    });
-
-    const data = safeJsonParse(response.choices[0].message.content);
-    let question = sanitizeSpokenContent(data.question || "");
-    if (!question.includes("?")) {
-      question = `${question}?`.replace(/\?\?+$/, "?");
-    }
-    if (question) return question;
-  } catch (err) {
-    console.warn(
-      "[generateDynamicMainQuestion] JSON/LLM failed, using fallback:",
-      err.message,
-    );
-  }
-
-  return getFallbackInterviewQuestion(questionNumber);
-};
-
-/**
- * Generate a unique question with in-session deduplication retries.
- */
-const generateUniqueMainQuestion = async (params) => {
-  const dedupePool = params.dedupePool || params.previousQuestions || [];
-
-  for (
-    let attempt = 0;
-    attempt < MAX_QUESTION_REGENERATION_ATTEMPTS;
-    attempt++
-  ) {
-    const question = await generateDynamicMainQuestion({
-      ...params,
-      regenerationAttempt: attempt,
-    });
-
-    if (
-      question &&
-      !isDuplicateQuestion(question, dedupePool, DUPLICATE_QUESTION_THRESHOLD)
-    ) {
-      return question;
-    }
-  }
-
-  // Last resort: force uniqueness with explicit constraint
-  const fallback = await generateDynamicMainQuestion({
-    ...params,
-    regenerationAttempt: MAX_QUESTION_REGENERATION_ATTEMPTS,
-    previousQuestions: [
-      ...params.previousQuestions,
-      "UNIQUE TOPIC REQUIRED — avoid all prior themes entirely.",
-    ],
-  });
-  return (
-    fallback ||
-    "Could you walk me through a specific project where your decisions made a measurable difference?"
-  );
-};
-
-/**
- * Build transition: brief feedback on last answer + next dynamic question.
- */
-const buildNextQuestionTransition = async ({
-  interviewType,
-  questionNumber,
-  maxQuestions,
-  jobTitle,
-  jobDescription,
-  experienceLevel,
-  skills,
-  candidateName,
-  companyName,
-  candidateContext,
-  previousQuestions,
-  dedupePool,
-  lastQuestion,
-  lastAnswer,
-  lastEvaluation,
-  wantsSkip,
-  behaviour,
-}) => {
-  const nextQuestion = await generateUniqueMainQuestion({
-    interviewType,
-    questionNumber,
-    maxQuestions,
-    jobTitle,
-    jobDescription,
-    experienceLevel,
-    skills,
-    candidateName,
-    companyName,
-    candidateContext,
-    previousQuestions,
-    dedupePool,
-  });
-
-  if (wantsSkip) {
-    const skipLine = getSkipAcknowledgment("next_question", nextQuestion);
-    return skipLine || `No problem. ${nextQuestion}`;
-  }
-
-  const evalHint = lastEvaluation
-    ? `Last answer scores (internal, do not mention numbers): relevance=${lastEvaluation.relevance}, depth=${lastEvaluation.depth}, clarity=${lastEvaluation.clarity}, overall=${lastEvaluation.overall}.`
-    : "";
-
-  const prompt = `You are a world-class interviewer. Write ONE spoken response with:
-1) A brief, warm acknowledgment of the candidate's last answer (1 short sentence — encouraging but honest tone; never mention scores)
-2) The EXACT next question provided below (do not change its topic or meaning)
-
-Interview type: ${interviewTypeLabel(interviewType)}
-Candidate: ${candidateName}
-Tone: ${behaviour}
-Last question: ${lastQuestion}
-Their answer: ${lastAnswer}
-${evalHint}
-
-NEXT QUESTION (use verbatim, only light natural phrasing allowed):
-${nextQuestion}
-
-Rules:
-- Keep the same next question topic — do not invent a different question.
-- Max 3 sentences total.
-- Must end with "?"
-- Never say the candidate is struggling.
-- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
-
-Return ONLY JSON: {"content":"..."}`;
-
-  try {
-    const response = await interviewGeminiChat({
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
-        },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.45,
-      max_tokens: 280,
-    });
-    const data = safeJsonParse(response.choices[0].message.content);
-    let content = sanitizeSpokenContent(data.content || "");
-    if (!content.includes("?")) {
-      content = `Thanks for sharing that. ${nextQuestion}`;
-    }
-    return content;
-  } catch {
-    const ack =
-      lastEvaluation?.overall >= 7
-        ? "That's a solid answer — thank you."
-        : lastEvaluation?.overall >= 4
-          ? "Thanks for sharing that."
-          : "I appreciate your response.";
-    return sanitizeSpokenContent(`${ack} ${nextQuestion}`);
-  }
-};
-
-/**
  * Evaluate the candidate's last answer only (scores + brief note). No flow decisions here.
  */
-const scoreCandidateAnswer = async ({
+export const scoreCandidateAnswer = async ({
   lastQuestion,
   candidateAnswer,
   interviewType,
@@ -399,55 +164,6 @@ JSON only:
     return heuristicEvaluateAnswer(candidateAnswer);
   }
 };
-
-/**
- * Polish a scripted line into natural speech (optional LLM pass).
- */
-// const polishSpokenLine = async ({
-//   draft,
-//   action,
-//   candidateName,
-//   behaviour,
-// }) => {
-//   if (!draft || action === "end" || action === "prompt_end") {
-//     return sanitizeSpokenContent(draft);
-//   }
-
-//   const prompt = `Rewrite this interviewer line to sound warm, human, and professional.
-// Candidate name: ${candidateName}
-// Tone: ${behaviour}
-// Rules:
-// - Keep the SAME meaning and the SAME question (do not change topics).
-// - One short acknowledgment if needed, then the question.
-// - Must end with "?" if this is a question.
-// - Never mention scores or say the candidate is struggling.
-// - Max 2 sentences.
-// - ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
-
-// Draft:
-// ${draft}
-
-// Return ONLY JSON: {"content":"..."}`;
-
-//   try {
-//     const response = await interviewGeminiChat({
-//       response_format: { type: "json_object" },
-//       messages: [
-//         {
-//           role: "system",
-//           content: `${JSON_ONLY_SYSTEM_INSTRUCTION} ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
-//         },
-//         { role: "user", content: prompt },
-//       ],
-//       temperature: 0.4,
-//       max_tokens: 200,
-//     });
-//     const data = safeJsonParse(response.choices[0].message.content);
-//     return sanitizeSpokenContent(data.content || draft);
-//   } catch {
-//     return sanitizeSpokenContent(draft);
-//   }
-// };
 
 /**
  * Build follow-up question on current topic only.
@@ -554,187 +270,6 @@ export const generateInterviewGreeting = async ({
   };
 };
 
-export const generateNextInterviewMessage = async ({
-  jobTitle,
-  jobDescription,
-  experienceLevel,
-  skills,
-  candidateName,
-  companyName,
-  messages,
-  questionsAsked,
-  settings,
-  interviewType = "job_specific",
-  candidateContext = {},
-}) => {
-  const maxQuestions = settings?.maxQuestions || 5;
-  const behaviour = settings?.behaviour || "professional and encouraging";
-  const followUpEnabled = settings?.followUpEnabled !== false;
-  const maxFollowUps = settings?.maxFollowUps ?? 1;
-
-  const state = parseInterviewState(messages);
-  const mainQuestionsAsked = state.mainQuestionCount || questionsAsked || 1;
-  const dedupePool = extractAskedQuestionsForDedup(messages);
-  const mainQuestionTexts = extractMainQuestionTexts(messages);
-  const mergedContext = {
-    ...candidateContext,
-    skills:
-      Array.isArray(skills) && skills.length ? skills : candidateContext.skills,
-  };
-
-  const decision = resolveInterviewAction({
-    state,
-    mainQuestionsAsked,
-    maxQuestions,
-    followUpEnabled,
-    maxFollowUps,
-    messages,
-  });
-
-  let action = decision.action;
-  let questionNumber = mainQuestionsAsked;
-
-  const buildSpokenContent = async (evaluation) => {
-    if (action === "followup") {
-      const followUp = await buildFollowUpQuestion({
-        currentQuestion: state.lastMainQuestionText,
-        candidateAnswer: state.lastCandidateText,
-        candidateName,
-        behaviour,
-        followUpNumber: state.followUpsOnCurrent + 1,
-      });
-      if (
-        isDuplicateQuestion(followUp, dedupePool, DUPLICATE_QUESTION_THRESHOLD)
-      ) {
-        return {
-          content: "",
-          actionOverride:
-            mainQuestionsAsked >= maxQuestions - 1
-              ? "prompt_end"
-              : "next_question",
-        };
-      }
-      return { content: followUp };
-    }
-
-    if (action === "prompt_end") {
-      return { content: getPromptEndMessage(candidateName) };
-    }
-
-    if (action === "next_question") {
-      const nextIndex = mainQuestionsAsked + 1;
-
-      let line = await buildNextQuestionTransition({
-        interviewType,
-        questionNumber: nextIndex,
-        maxQuestions,
-        jobTitle,
-        jobDescription,
-        experienceLevel,
-        skills: mergedContext.skills || [],
-        candidateName,
-        companyName,
-        candidateContext: mergedContext,
-        previousQuestions: mainQuestionTexts,
-        dedupePool,
-        lastQuestion: state.lastMainQuestionText,
-        lastAnswer: state.lastCandidateText,
-        lastEvaluation: evaluation,
-        wantsSkip: state.wantsSkip,
-        behaviour,
-      });
-
-      if (isDuplicateQuestion(line, dedupePool, DUPLICATE_QUESTION_THRESHOLD)) {
-        const freshQuestion = await generateUniqueMainQuestion({
-          interviewType,
-          questionNumber: nextIndex,
-          maxQuestions,
-          jobTitle,
-          jobDescription,
-          experienceLevel,
-          skills: mergedContext.skills || [],
-          candidateName,
-          companyName,
-          candidateContext: mergedContext,
-          previousQuestions: mainQuestionTexts,
-          dedupePool,
-        });
-        line = state.wantsSkip
-          ? getSkipAcknowledgment("next_question", freshQuestion) ||
-            freshQuestion
-          : `Thanks for sharing that. ${freshQuestion}`;
-      }
-
-      return { content: line, questionNumber: nextIndex };
-    }
-
-    return { content: "" };
-  };
-
-  const evaluation = await scoreCandidateAnswer({
-    lastQuestion: state.lastMainQuestionText,
-    candidateAnswer: state.lastCandidateText,
-    interviewType,
-  });
-
-  const spoken = await buildSpokenContent(evaluation);
-
-  if (spoken.actionOverride) {
-    action = spoken.actionOverride;
-  }
-  let content = spoken.content;
-  if (spoken.questionNumber != null) {
-    questionNumber = spoken.questionNumber;
-  }
-
-  if (action === "prompt_end" && !content) {
-    content = getPromptEndMessage(candidateName);
-    questionNumber = mainQuestionsAsked;
-  } else if (action === "next_question" && !content) {
-    const freshQuestion = await generateUniqueMainQuestion({
-      interviewType,
-      questionNumber: mainQuestionsAsked + 1,
-      maxQuestions,
-      jobTitle,
-      jobDescription,
-      experienceLevel,
-      skills: mergedContext.skills || [],
-      candidateName,
-      companyName,
-      candidateContext: mergedContext,
-      previousQuestions: mainQuestionTexts,
-      dedupePool,
-    });
-    content = sanitizeSpokenContent(
-      `Thanks for sharing that. ${freshQuestion}`,
-    );
-    questionNumber = mainQuestionsAsked + 1;
-  }
-
-  content = sanitizeSpokenContent(content);
-  if (action === "prompt_end") {
-    content = content.replace(/\?+\s*$/, "").trim();
-    if (
-      !content.toLowerCase().includes("end interview") &&
-      !content.toLowerCase().includes("click")
-    ) {
-      content = getPromptEndMessage(candidateName);
-    }
-  } else if (action !== "prompt_end" && !content.includes("?")) {
-    content += " Could you tell me more about that?";
-  }
-
-  return {
-    content,
-    action,
-    evaluation,
-    questionNumber,
-    difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel)
-      .rigor,
-    decisionReason: decision.reason,
-  };
-};
-
 export const generateConversationAnalysis = async ({
   candidateName,
   jobTitle,
@@ -809,4 +344,128 @@ Return ONLY valid JSON:
   return safeJsonParse(response.choices[0].message.content);
 };
 
-export { convertTextToSpeech };
+/**
+ * NEW MAIN FUNCTION - Single LLM call version
+ * This replaces generateNextInterviewMessage + all the old helper functions
+ */
+export const generateInterviewerResponse = async ({
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills,
+  candidateName,
+  companyName,
+  messages,
+  questionsAsked,
+  settings,
+  interviewType = "job_specific",
+  candidateContext = {},
+}) => {
+  const maxQuestions = settings?.maxQuestions || 5;
+  const behaviour = settings?.behaviour || "professional and encouraging";
+  const followUpEnabled = settings?.followUpEnabled !== false;
+  const maxFollowUps = settings?.maxFollowUps ?? 1;
+
+  // Step 1: Parse conversation state locally (fast, no LLM)
+  const state = parseInterviewState(messages);
+  const mainQuestionsAsked = state.mainQuestionCount || questionsAsked || 1;
+
+  // Step 2: Build compact context (we keep this helper)
+  const contextBlock = buildInterviewContextBlock({
+    interviewType,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
+    skills,
+    candidateContext,
+    companyName,
+  });
+
+  // Step 3: Create ONE powerful system prompt + user prompt
+  const systemPrompt = `${WORLD_CLASS_INTERVIEWER_SYSTEM}
+
+You are a world-class, warm, and professional AI interviewer. 
+Speak naturally like Claude or Grok - friendly but focused, encouraging but honest.
+Never mention scores, never say the candidate is struggling.
+Keep responses concise (max 2-3 sentences).
+
+Rules for this interview:
+- Interview type: ${interviewTypeLabel(interviewType)}
+- Total main questions: ${maxQuestions}
+- Current main question count: ${mainQuestionsAsked}
+- Tone: ${behaviour}
+- Follow-ups are allowed only if answer is incomplete/weak (max ${maxFollowUps} per question)
+
+Output MUST be valid JSON with this exact structure:
+{
+  "action": "next_question" | "followup" | "prompt_end",
+  "content": "spoken text to say to candidate (natural, ends with ? if question)",
+  "questionNumber": number,
+  "decisionReason": "short internal reason"
+}`;
+
+  const userPrompt = `${contextBlock}
+
+Current conversation state:
+- Last main question: ${state.lastMainQuestionText || "None"}
+- Candidate's last answer: ${state.lastCandidateText || "None"}
+- Wants to skip: ${state.wantsSkip ? "Yes" : "No"}
+- Follow-ups on current question: ${state.followUpsOnCurrent}
+
+Decide and respond naturally.`;
+
+  // Step 4: Make SINGLE LLM call
+  try {
+    const response = await interviewGeminiChat({
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.6, // Good balance for natural + consistent
+      max_tokens: 450,
+      stream: false,
+    });
+
+    const data = safeJsonParse(response.choices[0].message.content);
+
+    let content = data.content ? sanitizeSpokenContent(data.content) : "";
+
+    // Safety fallbacks
+    if (!content) {
+      content = state.wantsSkip
+        ? `No problem. Let's move to the next question.`
+        : `Thank you for sharing. `;
+    }
+
+    const action = data.action || "next_question";
+    const questionNumber = data.questionNumber || mainQuestionsAsked + 1;
+
+    // Final cleanup
+    if (action === "prompt_end") {
+      content = getPromptEndMessage(candidateName);
+    } else if (!content.includes("?") && action !== "prompt_end") {
+      content += " Could you tell me more?";
+    }
+
+    return {
+      content: content.trim(),
+      action,
+      questionNumber,
+      decisionReason: data.decisionReason || "Natural progression",
+    };
+  } catch (err) {
+    console.error("[generateInterviewerResponse] LLM failed:", err.message);
+
+    // Strong fallback
+    const fallbackContent = `Thank you. Let's continue. Can you tell me about a time you faced a challenging situation in a project?`;
+
+    return {
+      content: fallbackContent,
+      action:
+        mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question",
+      questionNumber: mainQuestionsAsked + 1,
+      decisionReason: "Fallback due to error",
+    };
+  }
+};

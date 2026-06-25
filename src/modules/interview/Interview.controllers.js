@@ -17,8 +17,8 @@ import {
 
 import InterviewConversation from "../../models/InterviewConversation.js";
 import {
+  generateInterviewerResponse,
   generateInterviewGreeting,
-  generateNextInterviewMessage,
 } from "../../services/AiInterviewConversation.js";
 import {
   convertTextToSpeech,
@@ -30,7 +30,9 @@ import User from "../../models/User.js";
 import { createSkillInterviewForCandidate } from "../../services/createSkillInterview.service.js";
 import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
+import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
 const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
+const aiAnswersEvalutionQueue = createQueue("ai-interview-answer-analysis");
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -423,29 +425,30 @@ const handleInterviewConversation = async (req, res) => {
     const isGeneral = interviewType === "general";
     const isSkillBased = interviewType === "skill_based";
 
-    // ─────────────────────────────────────────────────────────────────────────
     // OPTIMIZATION: Extract cached settings safely (handling empty objects)
-    // ─────────────────────────────────────────────────────────────────────────
     let candidateContext = existingInterview.cachedContext?.candidateContext;
     let interviewSettings = existingInterview.cachedContext?.interviewSettings;
 
-    if (!candidateContext || !interviewSettings) {
-      console.log("Missing the context...making context and saving in cache");
+    if (!candidateContext?.skills || !interviewSettings) {
+      console.log("[Interview] Building fresh cache...");
 
-      const aiSettings = await AiSettings.findOne({
-        companyId:
-          existingInterview.companyId?._id || existingInterview.companyId,
-      }).lean();
+      const [aiSettingsDoc, candidate] = await Promise.all([
+        AiSettings.findOne({
+          companyId:
+            existingInterview.companyId?._id || existingInterview.companyId,
+        }).lean(),
+        isGeneral || isSkillBased
+          ? Candidate.findById(existingInterview.candidateId)
+              .select("skills experienceLevel workExperience education")
+              .lean()
+          : Promise.resolve(null),
+      ]);
 
-      interviewSettings = getEffectiveInterviewSettings(aiSettings?.interview);
+      interviewSettings = getEffectiveInterviewSettings(
+        aiSettingsDoc?.interview,
+      );
 
       if (isGeneral || isSkillBased) {
-        const candidate = await Candidate.findById(
-          existingInterview.candidateId,
-        )
-          .select("skills experienceLevel workExperience education")
-          .lean();
-
         candidateContext = {
           skills:
             candidate?.skills ||
@@ -467,20 +470,19 @@ const handleInterviewConversation = async (req, res) => {
         };
       }
 
-      // Cache it down permanently right now
-      existingInterview.cachedContext = {
-        candidateContext,
-        interviewSettings,
-      };
+      // Atomic cache update
       await Interview.updateOne(
         { _id: existingInterview._id },
-        { $set: { cachedContext: existingInterview.cachedContext } },
+        {
+          $set: {
+            cachedContext: { candidateContext, interviewSettings },
+            // Also cache job data if needed
+          },
+        },
       );
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
     // 1. FIRST MESSAGE → Start the interview (only after greeting succeeds)
-    // ─────────────────────────────────────────────────────────────────────────
     const existingConversationDoc = await InterviewConversation.findOne({
       interviewId: existingInterview._id.toString(),
     });
@@ -628,7 +630,7 @@ const handleInterviewConversation = async (req, res) => {
     const mainQuestionsAsked =
       convState.mainQuestionCount || existingInterview.questionsAsked || 1;
 
-    const aiResponse = await generateNextInterviewMessage({
+    const aiResponse = await generateInterviewerResponse({
       jobTitle: existingInterview.jobId?.title || null,
       jobDescription: existingInterview.jobId?.description || null,
       experienceLevel:
@@ -672,7 +674,6 @@ const handleInterviewConversation = async (req, res) => {
             role: "ai",
             content: aiResponse.content,
             type: messageType,
-            evaluation: aiResponse.evaluation || null,
             decision: {
               action: aiResponse.action,
               reasoning:
@@ -691,7 +692,6 @@ const handleInterviewConversation = async (req, res) => {
       interviewType,
       aiMessage: aiResponse.content,
       action: aiResponse.action,
-      evaluation: aiResponse.evaluation,
       questionNumber: displayQuestionNumber,
       questionsAsked: existingInterview.questionsAsked,
       messages: updatedConversation.messages,
@@ -699,6 +699,45 @@ const handleInterviewConversation = async (req, res) => {
   } catch (error) {
     console.error("[handleInterviewConversation] Unexpected error:", error);
     return sendErrorRes(res, 500, error, "Failed to process interview message");
+  }
+};
+
+const uploadInterviewVideo = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const file = req.file;
+
+    if (!file) {
+      return sendErrorRes(res, 400, null, "No video file received");
+    }
+
+    const interview = await Interview.findOne({ token });
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview not found");
+    }
+
+    const folderPath = `interviews/${interview._id}`;
+    const s3Key = buildS3Key(folderPath, `recording.webm`);
+
+    const uploadResult = await uploadBufferToS3({
+      buffer: file.buffer,
+      key: s3Key,
+      contentType: file.mimetype,
+    });
+
+    interview.interviewVideoUrl = uploadResult.url;
+    await interview.save();
+
+    return sendSuccessRes(res, 200, "Video uploaded successfully", {
+      videoUrl: interview.interviewVideoUrl,
+    });
+  } catch (error) {
+    // Handle multer-specific errors with a clear message
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return sendErrorRes(res, 413, null, "Video file is too large to upload");
+    }
+    console.error("Video upload error:", error);
+    sendErrorRes(res, 500, error, "Failed to upload video");
   }
 };
 
@@ -759,6 +798,10 @@ const endInterview = async (req, res) => {
         )
       : null;
 
+    //Queue evaluating Answers
+    await aiAnswersEvalutionQueue.add("generate-answers-score", {
+      interviewId: existingInterview._id.toString(),
+    });
     // Queue final analysis
     await aiFinalAnalysisQueue.add("generate-final-analysis", {
       interviewId: existingInterview._id.toString(),
@@ -1118,4 +1161,5 @@ export {
   getInterviewStats,
   getInterviewStatsAdmin,
   getInterviewById,
+  uploadInterviewVideo,
 };

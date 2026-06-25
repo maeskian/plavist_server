@@ -3,10 +3,20 @@ import { isS3Configured, getS3ConfigStatus } from "../config/s3.config.js";
 import { buildS3Key, uploadBufferToS3 } from "../services/s3.service.js";
 
 const MAX_FILE_SIZE_MB = Number(process.env.UPLOAD_MAX_FILE_SIZE_MB || 10);
+const MAX_VIDEO_SIZE_MB = Number(process.env.UPLOAD_MAX_VIDEO_SIZE_MB || 500);
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_SIZE_MB * 1024 * 1024 },
+});
+
+export const videoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_VIDEO_SIZE_MB * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith("video/")) return cb(null, true);
+    cb(new Error("Only video files are allowed"));
+  },
 });
 
 /**

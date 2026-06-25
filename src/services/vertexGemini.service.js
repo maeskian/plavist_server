@@ -70,6 +70,7 @@ export const geminiGenerateContent = async ({
   temperature = 0.3,
   maxOutputTokens = 4096,
   responseMimeType,
+  stream = true,
 }) => {
   const ai = getVertexAI();
   const config = { temperature, maxOutputTokens };
@@ -189,6 +190,48 @@ export const geminiGenerateJsonWithGrounding = async (opts) => {
 };
 
 /**
+ * Streaming version of geminiGenerateContent
+ * Returns an async generator that yields text chunks as they arrive
+ */
+export const geminiGenerateContentStream = async function* ({
+  userPrompt,
+  systemInstruction,
+  model = VERTEX_TEXT_MODEL,
+  temperature = 0.6,
+  maxOutputTokens = 2048,
+}) {
+  const ai = getVertexAI();
+
+  const config = {
+    temperature,
+    maxOutputTokens,
+  };
+
+  if (systemInstruction) {
+    config.systemInstruction = systemInstruction;
+  }
+
+  try {
+    const stream = await ai.models.generateContentStream({
+      model,
+      contents: userPrompt,
+      config,
+    });
+
+    for await (const chunk of stream) {
+      const text = chunk.text || "";
+      if (text) {
+        yield text; // Send each chunk to the caller
+      }
+    }
+  } catch (err) {
+    console.error("[geminiGenerateContentStream] Error:", err.message);
+    // Yield a fallback message so the stream doesn't die silently
+    yield "\n\n[Sorry, I encountered an issue while generating the response.]";
+  }
+};
+
+/**
  * Groq-shaped helper for interview code: messages[] → single Gemini call.
  */
 export const geminiChatCompletion = async ({
@@ -197,6 +240,7 @@ export const geminiChatCompletion = async ({
   max_tokens = 2048,
   response_format,
   model = VERTEX_TEXT_MODEL,
+  stream = false, // ← Add this default
 }) => {
   const systemInstruction = messages
     .filter((m) => m.role === "system")
@@ -209,7 +253,8 @@ export const geminiChatCompletion = async ({
 
   const useJson = response_format?.type === "json_object";
 
-  if (useJson) {
+  if (useJson && !stream) {
+    // Keep existing behavior for JSON (safe)
     const data = await geminiGenerateJson({
       userPrompt,
       systemInstruction: systemInstruction || undefined,
@@ -222,6 +267,18 @@ export const geminiChatCompletion = async ({
     };
   }
 
+  if (stream) {
+    // NEW STREAMING PATH
+    return geminiGenerateContentStream({
+      userPrompt,
+      systemInstruction: systemInstruction || undefined,
+      temperature,
+      maxOutputTokens: max_tokens,
+      model,
+    });
+  }
+
+  // Normal non-streaming fallback
   const text = await geminiGenerateContent({
     userPrompt,
     systemInstruction: systemInstruction || undefined,
@@ -229,9 +286,7 @@ export const geminiChatCompletion = async ({
     maxOutputTokens: max_tokens,
     model,
   });
-  return {
-    choices: [{ message: { content: text } }],
-  };
+  return { choices: [{ message: { content: text } }] };
 };
 
 function extractAudioBytesFromResponse(response) {

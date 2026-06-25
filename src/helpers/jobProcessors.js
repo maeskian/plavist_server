@@ -6,7 +6,10 @@ import Interview from "../models/Interview.js";
 import AiSettings from "../models/AiSettings.js";
 import InterviewConversation from "../models/InterviewConversation.js";
 import { aiResumeAnalysis } from "../services/AiResumeAnalyser.js";
-import { generateConversationAnalysis } from "../services/AiInterviewConversation.js";
+import {
+  generateConversationAnalysis,
+  scoreCandidateAnswer,
+} from "../services/AiInterviewConversation.js";
 import { recalculateAndSaveProfileScore } from "../utils/candidateProfileUtils.js";
 import {
   addDays,
@@ -46,8 +49,7 @@ export async function deriveInterviewPassOutcome(interview) {
   }
 
   if (interview.interviewType === "skill_based") {
-    const techScore =
-      interview.aiAnalysis?.technicalScore ?? overallScore;
+    const techScore = interview.aiAnalysis?.technicalScore ?? overallScore;
     return {
       passed: techScore >= SKILL_PASS_TECH_SCORE,
       overallScore: techScore,
@@ -223,7 +225,9 @@ export async function processFinalAnalysis({ interviewId }) {
 
     const conversation = await InterviewConversation.findOne({ interviewId });
     if (!conversation?.messages?.length) {
-      console.error(`[JobProcessor] No conversation for interview: ${interviewId}`);
+      console.error(
+        `[JobProcessor] No conversation for interview: ${interviewId}`,
+      );
       return;
     }
 
@@ -291,8 +295,7 @@ export async function processFinalAnalysis({ interviewId }) {
       await recalculateAndSaveProfileScore(interview.candidateId);
 
       if (email) {
-        const frontendUrl =
-          process.env.FRONTEND_URL || "http://localhost:3000";
+        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
         if (passed) {
           await sendGeneralPassEmail({
             to: email,
@@ -300,8 +303,8 @@ export async function processFinalAnalysis({ interviewId }) {
             skillInterviewUrl: `${frontendUrl}/dashboard/candidate`,
           }).catch((e) => console.error("[Email] general pass:", e.message));
         } else {
-          await sendGeneralFailEmail({ to: email, candidateName }).catch(
-            (e) => console.error("[Email] general fail:", e.message),
+          await sendGeneralFailEmail({ to: email, candidateName }).catch((e) =>
+            console.error("[Email] general fail:", e.message),
           );
         }
       }
@@ -344,8 +347,8 @@ export async function processFinalAnalysis({ interviewId }) {
         await markTalentPoolReady(interview.candidateId);
         await recalculateAndSaveProfileScore(interview.candidateId);
         if (email) {
-          await sendSkillPassEmail({ to: email, candidateName }).catch(
-            (e) => console.error("[Email] skill pass:", e.message),
+          await sendSkillPassEmail({ to: email, candidateName }).catch((e) =>
+            console.error("[Email] skill pass:", e.message),
           );
         }
       } else if (email) {
@@ -442,10 +445,16 @@ async function enqueueCandidateMentorAnalysis({
   try {
     processCandidateMentorAnalysis({ interviewId, passed, overallScore }).catch(
       (err) =>
-        console.error("[JobProcessor] Mentor analysis inline error:", err.message),
+        console.error(
+          "[JobProcessor] Mentor analysis inline error:",
+          err.message,
+        ),
     );
   } catch (qErr) {
-    console.error("[JobProcessor] Mentor analysis enqueue failed:", qErr.message);
+    console.error(
+      "[JobProcessor] Mentor analysis enqueue failed:",
+      qErr.message,
+    );
   }
 }
 
@@ -540,8 +549,7 @@ export async function processCandidateMentorAnalysis({
 
     const email = interview.candidateEmail;
     if (email) {
-      const frontendUrl =
-        process.env.FRONTEND_URL || "http://localhost:3000";
+      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
       await sendAnalysisReadyEmail({
         to: email,
         userName: interview.candidateName,
@@ -559,5 +567,99 @@ export async function processCandidateMentorAnalysis({
     await Interview.findByIdAndUpdate(interviewId, {
       $set: { "candidateMentorAnalysis.status": "failed" },
     }).catch(() => {});
+  }
+}
+
+export async function processScoringAnalysis({ interviewId }) {
+  if (!interviewId) {
+    console.error("[AnswerScoring] No interviewId provided");
+    return false;
+  }
+
+  try {
+    console.log(`[AnswerScoring] Starting for interview: ${interviewId}`);
+
+    // Load both documents
+    const [conversation, interview] = await Promise.all([
+      InterviewConversation.findOne({ interviewId }),
+      Interview.findById(interviewId),
+    ]);
+
+    if (!conversation || !conversation.messages?.length) {
+      console.log(
+        `[AnswerScoring] No conversation found or no messages for ${interviewId}`,
+      );
+      return false;
+    }
+
+    const messages = conversation.messages;
+    let scoredCount = 0;
+
+    // Process messages in order
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i];
+
+      // Look for candidate answer followed by AI message (where we store evaluation)
+      if (
+        msg.role === "candidate" &&
+        i + 1 < messages.length &&
+        messages[i + 1].role === "ai"
+      ) {
+        const candidateAnswer = msg.content?.trim();
+        const aiMessage = messages[i + 1]; // This is where we attach evaluation
+
+        // Find the last AI question before this answer
+        let lastQuestion = "";
+        for (let j = i - 1; j >= 0; j--) {
+          if (messages[j].role === "ai" && messages[j].type === "question") {
+            lastQuestion = messages[j].content;
+            break;
+          }
+        }
+
+        if (!candidateAnswer || !lastQuestion) {
+          continue;
+        }
+
+        // Score it (reuses your existing logic)
+        const evaluation = await scoreCandidateAnswer({
+          lastQuestion,
+          candidateAnswer,
+          interviewType: interview?.interviewType || "job_specific",
+        });
+
+        // Attach evaluation to the AI message that follows the answer
+        aiMessage.evaluation = evaluation;
+        scoredCount++;
+
+        console.log(
+          `[AnswerScoring] Scored Q&A #${scoredCount} | Overall: ${evaluation.overall}`,
+        );
+      }
+    }
+
+    // Save back to DB
+    await conversation.save();
+
+    // Optional: Mark on main Interview document
+    await Interview.updateOne(
+      { _id: interviewId },
+      {
+        $set: {
+          "metadata.answersScored": true,
+          "metadata.scoredAt": new Date(),
+        },
+      },
+    );
+
+    console.log(
+      `[AnswerScoring] ✅ Completed. Scored ${scoredCount} answers for interview ${interviewId}`,
+    );
+
+    return true;
+  } catch (error) {
+    console.error("[AnswerScoring] ❌ Failed:", error.message);
+    if (error.stack) console.error(error.stack);
+    return false;
   }
 }
