@@ -1,34 +1,30 @@
+version: "3.9"
+
 services:
   plavist-server:
     build: .
     container_name: plavist-server
     restart: unless-stopped
+    env_file:
+      - .env.ec2
+    environment:
+      NODE_ENV: production
+      GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/plavist-backend-runner-key.json
+    volumes:
+      - ./gcp:/app/gcp:ro
     ports:
       - "8001:8001"
-    env_file:
-      - .env
-    environment:
-      GCP_PROJECT_ID: plavist-mvp
-      GCP_LOCATION: us-central1
-      # MATCH THIS to the volume path below
-      GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/plavist-backend-runner-key.json
-      VERTEX_GEMINI_MODEL: gemini-2.5-flash
-      VERTEX_GEMINI_MODEL_FALLBACK: gemini-2.5-flash
-      VERTEX_GEMINI_ANALYSIS_MODEL: gemini-2.5-flash
-    volumes:
-      # Use ONE volumes section and mount the whole folder
-      # ./gcp (on EC2) maps to /app/gcp (inside Docker)
-      # :ro makes it "Read-Only" for extra security
-      - ./gcp:/app/gcp:ro
     healthcheck:
       test:
         [
           "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:8001/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:8001/",
         ]
-      interval: 15s
+      interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 45s
+      start_period: 30s

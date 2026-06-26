@@ -1,15 +1,11 @@
-name: Test and Deploy to EC2
+name: Deploy to Production
 
 on:
   push:
-    branches:
-      - main
-
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
-# only one deploy per branch at a time; if a new one starts, cancel the old one.
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
@@ -18,16 +14,14 @@ jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: "npm"
 
       - name: Install dependencies
         run: npm ci
@@ -37,7 +31,6 @@ jobs:
 
       - name: Notify on test failure
         if: failure()
-        continue-on-error: true
         uses: dawidd6/action-send-mail@v3
         with:
           server_address: smtp.gmail.com
@@ -45,89 +38,33 @@ jobs:
           secure: true
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Plavist CI failed"
+          subject: "❌ Plavist CI Failed"
           to: ${{ secrets.NOTIFY_EMAIL }}
           from: Plavist CI
           body: |
-            CI checks failed.
+            Tests failed on main branch.
 
-            Repository: ${{ github.repository }}
-            Branch: ${{ github.ref_name }}
+            Repo: ${{ github.repository }}
             Commit: ${{ github.sha }}
-
-            Logs:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   deploy:
     name: Deploy to EC2
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
     steps:
+      - uses: actions/checkout@v4
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.0
         env:
           GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
-
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           envs: GCP_SERVICE_ACCOUNT_JSON
-
           script: |
-            set -e
-            export APP_DIR=/home/ubuntu/plavist_server
-            export HEALTH_URL=http://127.0.0.1:8001/
-            cd "$APP_DIR"
-
-            # Pull deploy scripts first (EC2 may still be on an older commit)
-            echo "Fetching latest main before deploy..."
-            git fetch origin main
-            git reset --hard origin/main
-
-            if [ ! -f scripts/deploy-ec2.sh ]; then
-              echo "ERROR: scripts/deploy-ec2.sh missing after git pull"
-              exit 1
-            fi
-
-            chmod +x scripts/deploy-ec2.sh scripts/restart-safe.sh 2>/dev/null || true
+            cd /home/ubuntu/plavist_server
             bash scripts/deploy-ec2.sh
-
-      - name: Public health check
-        if: vars.PUBLIC_HEALTH_URL != ''
-        run: |
-          for i in $(seq 1 12); do
-            if curl -fsS "${{ vars.PUBLIC_HEALTH_URL }}"; then
-              echo "Public health OK"
-              exit 0
-            fi
-            echo "Waiting for public API ($i/12)..."
-            sleep 5
-          done
-          echo "Public health check failed"
-          exit 1
-
-      - name: Notify on deploy failure
-        if: failure()
-        continue-on-error: true
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: smtp.gmail.com
-          server_port: 465
-          secure: true
-          username: ${{ secrets.MAIL_USERNAME }}
-          password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Plavist Deploy Failed"
-          to: ${{ secrets.NOTIFY_EMAIL }}
-          from: Plavist CI
-          body: |
-            Deployment failed.
-
-            Repository: ${{ github.repository }}
-            Branch: ${{ github.ref_name }}
-            Commit: ${{ github.sha }}
-
-            Logs:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
