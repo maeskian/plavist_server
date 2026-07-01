@@ -12,11 +12,12 @@ import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
 import PreUser from "../../models/Pre-User.js";
+import { emailQueue } from "../../helpers/queues.js";
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
     await _sendOtpEmail(email, otp, name);
-    console.log(`[Auth] ✅ OTP email sent to ${email}`);
+    console.log(`[Auth] OTP email sent to ${email}`);
   } catch (err) {
     console.error(
       `[Auth] ⚠️ Failed to send OTP email (non-critical): ${err.message}`,
@@ -56,7 +57,11 @@ const register = async (req, res) => {
     await newOtp.save();
 
     // Send OTP via email (non-blocking)
-    await sendOtpEmail(email, otp, name);
+    await emailQueue.add("send-otp", {
+      email,
+      otp,
+      name,
+    });
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
@@ -75,7 +80,6 @@ const register = async (req, res) => {
 const verifyEmail = async (req, res) => {
   try {
     const { email, otp, role } = req.body;
-    console.log("Email and OTP: ", email, otp, role);
     if (!email || !otp || !role) {
       return sendValidationRes(res, null, "Email and OTP are required");
     }
@@ -94,8 +98,6 @@ const verifyEmail = async (req, res) => {
       { isEmailVerified: true },
       { new: true },
     );
-
-    console.log("User", preUser);
 
     //Now this pre-user is ready to be converted to a full user.
     const newUser = await User.create({
@@ -204,7 +206,10 @@ const forgotPassword = async (req, res) => {
     await newOtp.save();
 
     // Send OTP via email
-    await sendOtpEmail(email, otp);
+    await emailQueue.add("send-otp", {
+      email,
+      otp,
+    });
 
     sendSuccessRes(res, 200, "Password reset OTP sent to your email");
   } catch (error) {

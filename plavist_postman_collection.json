@@ -1,0 +1,3399 @@
+{
+  "info": {
+    "name": "Plavist API Collection",
+    "description": "Complete Postman collection for all routes in Plavist Backend, with auto-saving authentication tokens, environment variables, and folder structures.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Register a new user (candidate or admin). Sends OTP email.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"password123\",\n  \"role\": \"candidate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response && response.data && response.data.token) {",
+                  "    pm.collectionVariables.set(\"token\", response.data.token);",
+                  "    console.log(\"Auth Token automatically saved to collection variable 'token'\");",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Log in with email and password. Returns JWT token.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"password\": \"password123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response && response.data && response.data.token) {",
+                  "    pm.collectionVariables.set(\"token\", response.data.token);",
+                  "    console.log(\"Auth Token automatically saved to collection variable 'token'\");",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/verify-email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "verify-email"
+              ]
+            },
+            "description": "Verify email with OTP received in email.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"otp\": \"123456\",\n  \"role\": \"candidate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Resend OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/resend-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "resend-otp"
+              ]
+            },
+            "description": "Resend verification OTP email.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"role\": \"candidate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Request password reset OTP email.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "Reset password using OTP and new password.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"otp\": \"123456\",\n  \"newPassword\": \"newpassword123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Logout the current user."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Get the profile of currently authenticated user."
+          }
+        },
+        {
+          "name": "Update My Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Update own profile settings.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Doe Updated\",\n  \"email\": \"john_updated@example.com\",\n  \"profileImage\": \"https://example.com/new-avatar.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete My Account",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Permanently delete own account."
+          }
+        },
+        {
+          "name": "Get All Users (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users?page=1&limit=10&search=John&role=candidate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "John",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role",
+                  "value": "candidate",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get paginated users list. Admin only."
+          }
+        },
+        {
+          "name": "Get All Users With Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/with-stats?page=1&limit=10&search=&role=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "with-stats"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get paginated list of users enriched with statistics. Admin only."
+          }
+        },
+        {
+          "name": "Get User By ID (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ]
+            },
+            "description": "Get user details by ID. Admin only."
+          }
+        },
+        {
+          "name": "Update User By ID (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ]
+            },
+            "description": "Update user details by ID. Admin only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"User Name\",\n  \"email\": \"user@example.com\",\n  \"role\": \"candidate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete User By ID (Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ]
+            },
+            "description": "Delete user account by ID. Admin only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Candidate",
+      "item": [
+        {
+          "name": "Get My Interviews (Candidate)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "interviews"
+              ]
+            },
+            "description": "Get interview history of currently logged-in candidate."
+          }
+        },
+        {
+          "name": "Get Interview Detail (Candidate)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/interviews/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "interviews",
+                ":id"
+              ]
+            },
+            "description": "Get details of a specific interview by ID."
+          }
+        },
+        {
+          "name": "Get Mentor Analysis (Candidate)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/interviews/:id/mentor-analysis",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "interviews",
+                ":id",
+                "mentor-analysis"
+              ]
+            },
+            "description": "Get mentor analysis of a candidate's completed interview."
+          }
+        },
+        {
+          "name": "Create Profile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "create"
+              ]
+            },
+            "description": "Create candidate profile details.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contactPhone\": \"+919876543210\",\n  \"contactEmail\": \"john@example.com\",\n  \"experienceLevel\": \"mid-level\",\n  \"skills\": [\n    \"javascript\",\n    \"react\",\n    \"node.js\"\n  ],\n  \"experienceYears\": {\n    \"javascript\": 3,\n    \"react\": 2\n  },\n  \"workExperience\": [\n    {\n      \"company\": \"Tech Corp\",\n      \"role\": \"Frontend Developer\",\n      \"duration\": \"2 years\",\n      \"description\": \"Developed UI using React\"\n    }\n  ],\n  \"education\": [\n    {\n      \"institution\": \"ABC University\",\n      \"degree\": \"B.Tech CSE\",\n      \"year\": \"2023\"\n    }\n  ],\n  \"socialLinks\": [\n    {\n      \"platform\": \"github\",\n      \"url\": \"https://github.com/johndoe\"\n    },\n    {\n      \"platform\": \"linkedin\",\n      \"url\": \"https://linkedin.com/in/johndoe\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get My Candidate Profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "me"
+              ]
+            },
+            "description": "Get profile details of the logged-in candidate."
+          }
+        },
+        {
+          "name": "Patch Basic Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "profile"
+              ]
+            },
+            "description": "Patch basic candidate profile details.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contactPhone\": \"+919999999999\",\n  \"experienceLevel\": \"senior\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Patch Social Links",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/social",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "social"
+              ]
+            },
+            "description": "Patch candidate social links list.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"socialLinks\": [\n    {\n      \"platform\": \"github\",\n      \"url\": \"https://github.com/johndoe-new\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Patch Work Experience",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/work-experience",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "work-experience"
+              ]
+            },
+            "description": "Patch candidate work experience entries.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workExperience\": [\n    {\n      \"company\": \"New Tech Corp\",\n      \"role\": \"Full Stack Engineer\",\n      \"duration\": \"1 year\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Patch Education",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/education",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "education"
+              ]
+            },
+            "description": "Patch candidate education history.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"education\": [\n    {\n      \"institution\": \"XYZ College\",\n      \"degree\": \"M.Tech\",\n      \"year\": \"2025\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upload Resume File",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "multipart/form-data",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/resume",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "resume"
+              ]
+            },
+            "description": "Upload candidate resume PDF file.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "resume",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upsert Job Preference",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/job-preference",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "job-preference"
+              ]
+            },
+            "description": "Create or update candidate job preferences.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"experiencePreference\": [\n    \"mid-level\",\n    \"senior\"\n  ],\n  \"workTypePreference\": [\n    \"full-time\",\n    \"remote\"\n  ],\n  \"companySizePreference\": [\n    \"1-10\",\n    \"11-50\"\n  ],\n  \"industryPreference\": [\n    \"software\",\n    \"fintech\"\n  ],\n  \"locationPreference\": [\n    \"bangalore\",\n    \"remote\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete My Candidate Profile",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "me"
+              ]
+            },
+            "description": "Delete own candidate profile details."
+          }
+        },
+        {
+          "name": "Get All Candidates (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates"
+              ]
+            },
+            "description": "Get list of all candidate profiles. Admin/Super-admin only."
+          }
+        },
+        {
+          "name": "Get Candidate Profile By ID (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id"
+              ]
+            },
+            "description": "Get candidate profile by ID. Admin/Super-admin only."
+          }
+        },
+        {
+          "name": "Toggle Candidate Status (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/status/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "status",
+                ":id"
+              ]
+            },
+            "description": "Activate or deactivate a candidate profile. Super-admin only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Interview",
+      "item": [
+        {
+          "name": "Get Platform Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/stats/super-admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "stats",
+                "super-admin"
+              ]
+            },
+            "description": "Get global platform-wide interview stats. Super-admin only."
+          }
+        },
+        {
+          "name": "Get All Interviews (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview"
+              ]
+            },
+            "description": "Get list of all platform interviews. Super-admin only."
+          }
+        },
+        {
+          "name": "Get All Interviews List (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "all"
+              ]
+            },
+            "description": "Alternate endpoint to fetch all interviews. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Company Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "stats"
+              ]
+            },
+            "description": "Get interview statistics for the admin's company. Admin only."
+          }
+        },
+        {
+          "name": "Get Company Interviews (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/company",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "company"
+              ]
+            },
+            "description": "Get list of interviews scheduled for the admin's company. Admin only."
+          }
+        },
+        {
+          "name": "Get Interview Details By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/detail/:interviewId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "detail",
+                ":interviewId"
+              ]
+            },
+            "description": "Get details and conversation messages of an interview. Admin/Candidate/Super-admin."
+          }
+        },
+        {
+          "name": "Start Skill Interview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/skill/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "skill",
+                "start"
+              ]
+            },
+            "description": "Start the candidate's skill-specific onboarding interview."
+          }
+        },
+        {
+          "name": "Start General Interview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/general/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "general",
+                "start"
+              ]
+            },
+            "description": "Start the candidate's general onboarding interview."
+          }
+        },
+        {
+          "name": "Get Interview Details By Token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                ":token"
+              ]
+            },
+            "description": "Get active interview details by token. Candidate only."
+          }
+        },
+        {
+          "name": "Handle Conversation Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/conversation/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "conversation",
+                ":token"
+              ]
+            },
+            "description": "Submit a response or trigger greeting. Body is optional for initial greeting, required for answers.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"My experience lies in building Javascript web applications.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upload Interview Recording",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "multipart/form-data",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/upload/video/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "upload",
+                "video",
+                ":token"
+              ]
+            },
+            "description": "Upload interview webm video recording chunk.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "End Interview Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/end/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "end",
+                ":token"
+              ]
+            },
+            "description": "Manually end the active interview session."
+          }
+        },
+        {
+          "name": "Generate Text-to-Speech (TTS)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/interview/tts/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "interview",
+                "tts",
+                ":token"
+              ]
+            },
+            "description": "Generate Gemini TTS audio buffer stream from text.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Let's move on to the next question. Can you tell me about React hooks?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "Get Jobs List",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs?page=1&limit=10&search=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get published jobs (requires talent pool check for candidate user).",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Get Jobs Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "stats"
+              ]
+            },
+            "description": "Get jobs dashboard stats. Admin only."
+          }
+        },
+        {
+          "name": "Get Platform Jobs Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/stats/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "stats",
+                "admin"
+              ]
+            },
+            "description": "Get global platform jobs stats. Super-admin only."
+          }
+        },
+        {
+          "name": "Get All Jobs (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "all"
+              ]
+            },
+            "description": "Get list of all platform jobs. Super-admin only."
+          }
+        },
+        {
+          "name": "Get My Jobs (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "me"
+              ]
+            },
+            "description": "Get jobs created by the admin's company."
+          }
+        },
+        {
+          "name": "Get Job By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id"
+              ]
+            },
+            "description": "Get full details of a specific job by ID/slug.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Job Manually",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "create"
+              ]
+            },
+            "description": "Manually create a job post. Admin only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Senior Node.js Developer\",\n  \"description\": \"Responsible for scaling backend services...\",\n  \"jobType\": \"In-Office\",\n  \"mode\": \"hybrid\",\n  \"workType\": \"full-time\",\n  \"experienceLevel\": \"senior\",\n  \"skills\": [\n    \"node.js\",\n    \"mongodb\",\n    \"redis\"\n  ],\n  \"location\": {\n    \"address\": \"123 Tech Park\",\n    \"city\": \"Bangalore\",\n    \"state\": \"Karnataka\",\n    \"zip\": \"560001\"\n  },\n  \"salary\": 1800000,\n  \"currency\": \"INR\",\n  \"disclosed\": true,\n  \"status\": \"draft\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Generate Job Draft With AI",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/generate/ai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "generate",
+                "ai"
+              ]
+            },
+            "description": "Use Vertex Gemini AI to generate a detailed job description draft.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"React Native Developer\",\n  \"description\": \"Build iOS and Android apps using React Native.\",\n  \"jobType\": \"Remote\",\n  \"skills\": [\n    \"react native\",\n    \"javascript\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create Job with AI (Draft)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/create/ai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "create",
+                "ai"
+              ]
+            },
+            "description": "Generate and persist a job draft in database using Gemini AI.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"DevOps Engineer\",\n  \"description\": \"Setup AWS CI/CD pipelines and manage Kubernetes clusters.\",\n  \"jobType\": \"Remote\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update Job Post",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id"
+              ]
+            },
+            "description": "Update details of a job post by ID.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Senior DevOps Engineer\",\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete Job Post",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id"
+              ]
+            },
+            "description": "Permanently delete a job post."
+          }
+        },
+        {
+          "name": "Get Single Job Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id",
+                "stats"
+              ]
+            },
+            "description": "Get applicant and interview stats for a specific job."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Application",
+      "item": [
+        {
+          "name": "Apply to Job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "multipart/form-data",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/apply",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "apply"
+              ]
+            },
+            "description": "Submit application to a published job. Candidate only.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "coverLetter",
+                  "value": "I would love to apply for this backend developer position.",
+                  "type": "text"
+                },
+                {
+                  "key": "jobId",
+                  "value": "65d83637e1a3b1a26d7f9999",
+                  "type": "text"
+                },
+                {
+                  "key": "resume",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get My Applications (Candidate)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/me?page=1&limit=20&status=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "me"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get current candidate's applications list."
+          }
+        },
+        {
+          "name": "Get Application Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId",
+                "report"
+              ]
+            },
+            "description": "Get the AI resume and interview scoring report for an application."
+          }
+        },
+        {
+          "name": "Get Application Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "stats"
+              ]
+            },
+            "description": "Get applicant stats for admin's company."
+          }
+        },
+        {
+          "name": "Get All Application Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/stats/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "stats",
+                "admin"
+              ]
+            },
+            "description": "Get platform-wide global application stats."
+          }
+        },
+        {
+          "name": "Get All Applications (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application"
+              ]
+            },
+            "description": "Get list of all platform applications. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Company Applications (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/company?page=1&limit=10&search=&experienceLevel=&status=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "company"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "experienceLevel",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get all applications for the admin's company."
+          }
+        },
+        {
+          "name": "Get Job Applications List (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/job/:jobId?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                "job",
+                ":jobId"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Get applications list for a specific job ID."
+          }
+        },
+        {
+          "name": "Get Single Application Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId"
+              ]
+            },
+            "description": "Get detailed information about a single application."
+          }
+        },
+        {
+          "name": "Retry AI Resume Analysis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId/retry-resume-analysis",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId",
+                "retry-resume-analysis"
+              ]
+            },
+            "description": "Trigger re-evaluation of resume against job description. Admin only."
+          }
+        },
+        {
+          "name": "Update Application Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId",
+                "status"
+              ]
+            },
+            "description": "Update candidate application status.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"interview_scheduled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete Application",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId"
+              ]
+            },
+            "description": "Permanently delete an application."
+          }
+        },
+        {
+          "name": "Shortlist Application & Schedule",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/application/:applicationId/shortlist",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "application",
+                ":applicationId",
+                "shortlist"
+              ]
+            },
+            "description": "Shortlist an applicant and schedule their job-specific interview.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scheduledAt\": \"2026-07-15T10:00:00Z\",\n  \"interviewNotes\": \"Candidate looks strong in Node.js backend skills.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company",
+      "item": [
+        {
+          "name": "Get Public Companies",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company?page=1&limit=10&search=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Get paginated list of public companies.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Get My Company profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company",
+                "my"
+              ]
+            },
+            "description": "Get the profile of currently authenticated user's company."
+          }
+        },
+        {
+          "name": "Create Company profile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "multipart/form-data",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company"
+              ]
+            },
+            "description": "Create company profile. Admin only.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Acme Corp",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Global manufacturing and software tools provider.",
+                  "type": "text"
+                },
+                {
+                  "key": "size",
+                  "value": "50-100",
+                  "type": "text"
+                },
+                {
+                  "key": "industry",
+                  "value": "Technology",
+                  "type": "text"
+                },
+                {
+                  "key": "location",
+                  "value": "{\"address\":\"456 Corporate Ave\",\"city\":\"Mumbai\",\"state\":\"Maharashtra\",\"zip\":\"400001\"}",
+                  "type": "text"
+                },
+                {
+                  "key": "socialMedia",
+                  "value": "{\"linkedin\":\"https://linkedin.com/company/acme\",\"x\":\"https://x.com/acme\"}",
+                  "type": "text"
+                },
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Company By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company",
+                ":id"
+              ]
+            },
+            "description": "Get specific company details. Public.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Update Company Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company",
+                ":id"
+              ]
+            },
+            "description": "Update company profile fields.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Corp Updated\",\n  \"size\": \"100-200\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete Company Profile",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company",
+                ":id"
+              ]
+            },
+            "description": "Delete company profile. Admin only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Settings",
+      "item": [
+        {
+          "name": "Get AI Settings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai-settings"
+              ]
+            },
+            "description": "Get company AI custom settings (or defaults). Admin only."
+          }
+        },
+        {
+          "name": "Upsert AI Settings",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai-settings"
+              ]
+            },
+            "description": "Create or update custom parameters for AI interviews, resume scoring, or final evaluations.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"interview\": {\n    \"timeLimitMinutes\": 30,\n    \"voicePolishEnabled\": true\n  },\n  \"resumeAnalyser\": {\n    \"minMatchPercentage\": 70\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reset AI Settings",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai-settings"
+              ]
+            },
+            "description": "Delete company AI settings and revert back to system defaults."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Skills",
+      "item": [
+        {
+          "name": "Get Discoverable Skills",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/skills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "skills"
+              ]
+            },
+            "description": "Fetch all registered skills for auto-completing search.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscriptions",
+      "item": [
+        {
+          "name": "Get All Subscriptions (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "admin"
+              ]
+            },
+            "description": "Get list of all platform subscribers. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Billing Plans List",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "plans"
+              ]
+            },
+            "description": "Get details and pricing of available subscription plans.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Get My Active Subscription",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "me"
+              ]
+            },
+            "description": "Get recruiter subscription status and features."
+          }
+        },
+        {
+          "name": "Get API & Resume Usage Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/usage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "usage"
+              ]
+            },
+            "description": "Get active usage and limits snapshot for current billing cycle."
+          }
+        },
+        {
+          "name": "Start 14-day Free Trial",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/start-trial",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "start-trial"
+              ]
+            },
+            "description": "Initialize free trial and return Razorpay subscription order details."
+          }
+        },
+        {
+          "name": "Verify Subscription Payment Signature",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "verify"
+              ]
+            },
+            "description": "Verify checkout signature returned by Razorpay to activate subscription.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_subscription_id\": \"sub_NfK12kSla291sA\",\n  \"razorpay_payment_id\": \"pay_NfK4sU23910laS\",\n  \"razorpay_signature\": \"e9a0f0d2c39d8e6a2b8e66a7bca9c1b8577cfad739a8c1fbc023a85bcfad1e3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel Subscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "cancel"
+              ]
+            },
+            "description": "Cancel recruiter active subscription from Razorpay and backend."
+          }
+        },
+        {
+          "name": "Create Plan Upgrade Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/upgrade/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "upgrade",
+                "order"
+              ]
+            },
+            "description": "Create Razorpay order for upgrading subscription plan."
+          }
+        },
+        {
+          "name": "Verify Plan Upgrade Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscriptions/upgrade/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscriptions",
+                "upgrade",
+                "verify"
+              ]
+            },
+            "description": "Verify Razorpay checkout response for subscription plan upgrade.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_subscription_id\": \"sub_NfK12kSla291sA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "item": [
+        {
+          "name": "Get All Payments History (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "admin"
+              ]
+            },
+            "description": "Get list of all platform payment records. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Payment Stats (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "admin",
+                "stats"
+              ]
+            },
+            "description": "Get global revenue metrics and reports. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Skill Retry Pricing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/skill-retry/pricing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "skill-retry",
+                "pricing"
+              ]
+            },
+            "description": "Get candidate skill interview retry pricing.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Skill Retry Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/skill-retry/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "skill-retry",
+                "order"
+              ]
+            },
+            "description": "Create Razorpay order for purchasing additional skill retry credit."
+          }
+        },
+        {
+          "name": "Verify Skill Retry Signature",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/skill-retry/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "skill-retry",
+                "verify"
+              ]
+            },
+            "description": "Verify skill retry payment and add credits to candidate profile.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"order_Klk281ka9Aka20\",\n  \"razorpay_payment_id\": \"pay_Klk38ka91laK12\",\n  \"razorpay_signature\": \"e9a0f0d2c39d8e6a2b8e66a7bca9c1b8577cfad739a8c1fbc023a85bcfad1e3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get General Retry Pricing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/general-retry/pricing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "general-retry",
+                "pricing"
+              ]
+            },
+            "description": "Get candidate general interview retry pricing.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create General Retry Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/general-retry/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "general-retry",
+                "order"
+              ]
+            },
+            "description": "Create Razorpay order for purchasing additional general retry credit."
+          }
+        },
+        {
+          "name": "Verify General Retry Signature",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/general-retry/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "general-retry",
+                "verify"
+              ]
+            },
+            "description": "Verify general retry payment and add credits to candidate profile.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"order_Klk281ka9Aka20\",\n  \"razorpay_payment_id\": \"pay_Klk38ka91laK12\",\n  \"razorpay_signature\": \"e9a0f0d2c39d8e6a2b8e66a7bca9c1b8577cfad739a8c1fbc023a85bcfad1e3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get Analysis Unlock Pricing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/analysis-unlock/pricing?interviewId=65d83637e1a3b1a26d7f1111",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "analysis-unlock",
+                "pricing"
+              ],
+              "query": [
+                {
+                  "key": "interviewId",
+                  "value": "65d83637e1a3b1a26d7f1111",
+                  "description": "Completed interview ID",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Get pricing for unlocking candidate mentor analysis."
+          }
+        },
+        {
+          "name": "Create Analysis Unlock Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/analysis-unlock/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "analysis-unlock",
+                "order"
+              ]
+            },
+            "description": "Create Razorpay order for unlocking analysis.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"interviewId\": \"65d83637e1a3b1a26d7f1111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify Analysis Unlock Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments/analysis-unlock/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "analysis-unlock",
+                "verify"
+              ]
+            },
+            "description": "Verify signature and unlock the mentor evaluation report.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"order_Klk281ka9Aka20\",\n  \"razorpay_payment_id\": \"pay_Klk38ka91laK12\",\n  \"razorpay_signature\": \"e9a0f0d2c39d8e6a2b8e66a7bca9c1b8577cfad739a8c1fbc023a85bcfad1e3\",\n  \"interviewId\": \"65d83637e1a3b1a26d7f1111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Storage",
+      "item": [
+        {
+          "name": "Get Download Presigned URL",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/storage/download-url?ref=resumes/65d83637e1a3b1a26d7f1111/resume.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "storage",
+                "download-url"
+              ],
+              "query": [
+                {
+                  "key": "ref",
+                  "value": "resumes/65d83637e1a3b1a26d7f1111/resume.pdf",
+                  "description": "Reference key or S3 URL",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Generate temporary S3 presigned download URL for private files (logos, resumes)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Get Admin Dashboard Metrics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard",
+                "admin"
+              ]
+            },
+            "description": "Get global system metrics (users, companies, billing, tracking charts). Super-admin only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tracking",
+      "item": [
+        {
+          "name": "Track Event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tracking/event",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tracking",
+                "event"
+              ]
+            },
+            "description": "Record candidate frontend page views/clicks. Authenticated.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"path\": \"/onboarding/general-interview\",\n  \"sessionId\": \"sess_dka821k0a1a09dla\",\n  \"metadata\": {\n    \"device\": \"Desktop\",\n    \"browser\": \"Chrome\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get Tracked Users list (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tracking/users?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tracking",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Get tracking logs of users activity. Super-admin only."
+          }
+        },
+        {
+          "name": "Get Tracked User By ID (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tracking/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tracking",
+                "users",
+                ":id"
+              ]
+            },
+            "description": "Get detailed tracking analytics logs for a specific user. Super-admin only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Feedback",
+      "item": [
+        {
+          "name": "Submit Interview Feedback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/feedback/interview/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feedback",
+                "interview",
+                ":token"
+              ]
+            },
+            "description": "Submit rating and message for completed interview by token. Candidate only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"message\": \"Great interview experience! The AI instructions were very clear and responsive.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get Platform Feedback List (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/feedback/admin?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feedback",
+                "admin"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Get paginated user feedback logs. Super-admin only."
+          }
+        }
+      ]
+    }
+  ]
+}

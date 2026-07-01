@@ -4,6 +4,8 @@ import ConnectDB from "./src/config/ConnectDB.js";
 import { assertRazorpayEnvironment } from "./src/config/razorpayEnv.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
 import syncCandidateIndexes from "./src/utils/syncCandidateIndexes.utils.js";
+import "./src/helpers/worker.js";
+
 
 const PORT = process.env.PORT || 8001;
 

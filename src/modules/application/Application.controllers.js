@@ -8,16 +8,16 @@ import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
 import Interview from "../../models/Interview.js";
 import InterviewConversation from "../../models/InterviewConversation.js";
-import { createQueue } from "../../helpers/createQueue.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
 import Candidate from "../../models/Candidate.js";
-import { sendApplicationReceivedEmail } from "../../services/mail.service.js";
 import { incrementApplicationUsage } from "../../services/subscription.service.js";
 import User from "../../models/User.js";
 import { getUploadedFileRef } from "../../utils/fileStorage.utils.js";
-import { enrichApplicationList, enrichApplicationDoc } from "../../utils/fileAccess.utils.js";
-
-const aiResumeAnalysisQueue = createQueue("ai-resume-analysis");
+import {
+  enrichApplicationList,
+  enrichApplicationDoc,
+} from "../../utils/fileAccess.utils.js";
+import { resumeAnalysisQueue, emailQueue } from "../../helpers/queues.js";
 
 const applyToJob = async (req, res) => {
   try {
@@ -109,22 +109,24 @@ const applyToJob = async (req, res) => {
       $inc: { totalApplicants: 1 },
     });
 
-    await aiResumeAnalysisQueue.add("analyze-resume", {
-      applicationId: newApplication._id,
-      resume: resumeRef,
-      jobId: existingJob._id,
-    });
+    // await aiResumeAnalysisQueue.add("analyze-resume", {
+    //   applicationId: newApplication._id,
+    //   resume: resumeRef,
+    //   jobId: existingJob._id,
+    // });
 
-    try {
-      await sendApplicationReceivedEmail({
-        to: candidate.contactEmail,
-        candidateName: req.user.name,
-        jobTitle: existingJob.title,
-        companyName: existingJob.companyId?.name || "the company",
-      });
-    } catch (e) {
-      console.error("[Apply] confirmation email failed:", e.message);
-    }
+    await resumeAnalysisQueue.add(
+      "analyze-resume",
+      { applicationId: newApplication._id, resume: resumeRef, jobId: existingJob._id },
+      { attempts: 3, backoff: { type: "exponential", delay: 30000 } },
+    );
+
+    await emailQueue.add("send-application-received", {
+      to: candidate.contactEmail,
+      candidateName: req.user.name,
+      jobTitle: existingJob.title,
+      companyName: existingJob.companyId?.name || "the company",
+    });
 
     return sendSuccessRes(res, 201, "Application received", {
       applicationId: newApplication._id,
@@ -574,11 +576,11 @@ const retryResumeAnalysis = async (req, res) => {
       $set: { analysisResume: "pending" },
     });
 
-    await aiResumeAnalysisQueue.add("analyze-resume", {
-      applicationId: application._id,
-      resume: application.resume,
-      jobId: application.jobId,
-    });
+    await resumeAnalysisQueue.add(
+      "analyze-resume",
+      { applicationId: application._id, resume: application.resume, jobId: application.jobId },
+      { attempts: 3, backoff: { type: "exponential", delay: 30000 } },
+    );
 
     return sendSuccessRes(res, 200, "Resume analysis re-queued", {
       applicationId: application._id,

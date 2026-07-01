@@ -9,7 +9,11 @@ import {
   sendErrorRes,
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
-import { createQueue } from "../../helpers/createQueue.js";
+import {
+  finalAnalysisQueue,
+  answerScoringQueue,
+  emailQueue,
+} from "../../helpers/queues.js";
 import {
   sendInterviewInviteEmail,
   sendInterviewCompleteEmail,
@@ -31,8 +35,6 @@ import { createSkillInterviewForCandidate } from "../../services/createSkillInte
 import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
-const aiFinalAnalysisQueue = createQueue("ai-final-analysis-queue");
-const aiAnswersEvalutionQueue = createQueue("ai-interview-answer-analysis");
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -96,7 +98,7 @@ const scheduleInterview = async (applicationId, options = {}) => {
     const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${newInterview.token}`;
 
     try {
-      await sendInterviewInviteEmail({
+      await emailQueue.add("send-interview-invite", {
         to: application.applicantEmail,
         candidateName: application.applicantName,
         jobTitle: job.title,
@@ -105,9 +107,6 @@ const scheduleInterview = async (applicationId, options = {}) => {
         scheduledAt,
         jobDescription: job.description,
       });
-      console.log(
-        `[AutoSchedule] ✅ Interview email sent to ${application.applicantEmail}`,
-      );
     } catch (emailError) {
       console.error(
         `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
@@ -799,11 +798,11 @@ const endInterview = async (req, res) => {
       : null;
 
     //Queue evaluating Answers
-    await aiAnswersEvalutionQueue.add("generate-answers-score", {
+    await answerScoringQueue.add("generate-answers-score", {
       interviewId: existingInterview._id.toString(),
     });
     // Queue final analysis
-    await aiFinalAnalysisQueue.add("generate-final-analysis", {
+    await finalAnalysisQueue.add("generate-final-analysis", {
       interviewId: existingInterview._id.toString(),
     });
 

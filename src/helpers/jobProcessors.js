@@ -36,6 +36,7 @@ import {
   JOB_PASS_SCORE,
   JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
+import { emailQueue } from "./queues.js";
 
 /** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
 export async function deriveInterviewPassOutcome(interview) {
@@ -124,16 +125,12 @@ export async function ensureCandidateMentorAnalysis(interview) {
     },
   });
 
-  processCandidateMentorAnalysis({
+  const { mentorAnalysisQueue } = await import("./queues.js");
+  await mentorAnalysisQueue.add("generate-mentor-analysis", {
     interviewId: interview._id.toString(),
     passed: outcome.passed,
     overallScore: outcome.overallScore,
-  }).catch((err) =>
-    console.error(
-      `[MentorAnalysis] Backfill mentor ${interview._id}:`,
-      err.message,
-    ),
-  );
+  });
   return true;
 }
 
@@ -297,15 +294,16 @@ export async function processFinalAnalysis({ interviewId }) {
       if (email) {
         const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
         if (passed) {
-          await sendGeneralPassEmail({
+          await emailQueue.add("send-general-pass", {
             to: email,
             candidateName,
             skillInterviewUrl: `${frontendUrl}/dashboard/candidate`,
-          }).catch((e) => console.error("[Email] general pass:", e.message));
+          });
         } else {
-          await sendGeneralFailEmail({ to: email, candidateName }).catch((e) =>
-            console.error("[Email] general fail:", e.message),
-          );
+          await emailQueue.add("send-general-fail", {
+            to: email,
+            candidateName,
+          });
         }
       }
 
@@ -347,14 +345,16 @@ export async function processFinalAnalysis({ interviewId }) {
         await markTalentPoolReady(interview.candidateId);
         await recalculateAndSaveProfileScore(interview.candidateId);
         if (email) {
-          await sendSkillPassEmail({ to: email, candidateName }).catch((e) =>
-            console.error("[Email] skill pass:", e.message),
-          );
+          await emailQueue.add("send-skill-pass", {
+            to: email,
+            candidateName,
+          });
         }
       } else if (email) {
-        await sendSkillFailEmail({ to: email, candidateName }).catch((e) =>
-          console.error("[Email] skill fail:", e.message),
-        );
+        await emailQueue.add("send-skill-fail", {
+          to: email,
+          candidateName,
+        });
       }
 
       await enqueueCandidateMentorAnalysis({
@@ -442,20 +442,12 @@ async function enqueueCandidateMentorAnalysis({
     },
   });
 
-  try {
-    processCandidateMentorAnalysis({ interviewId, passed, overallScore }).catch(
-      (err) =>
-        console.error(
-          "[JobProcessor] Mentor analysis inline error:",
-          err.message,
-        ),
-    );
-  } catch (qErr) {
-    console.error(
-      "[JobProcessor] Mentor analysis enqueue failed:",
-      qErr.message,
-    );
-  }
+  const { mentorAnalysisQueue } = await import("./queues.js");
+  await mentorAnalysisQueue.add("generate-mentor-analysis", {
+    interviewId,
+    passed,
+    overallScore,
+  });
 }
 
 export async function processCandidateMentorAnalysis({
@@ -550,18 +542,15 @@ export async function processCandidateMentorAnalysis({
     const email = interview.candidateEmail;
     if (email) {
       const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-      await sendAnalysisReadyEmail({
+
+      await emailQueue.add("send-analysis-ready", {
         to: email,
         userName: interview.candidateName,
         jobTitle,
         dashboardUrl: `${frontendUrl}/candidate/interviews/${interviewId}?tab=analysis`,
         userType: "candidate",
-      }).catch((e) =>
-        console.error(`${logPrefix} — analysis email failed:`, e.message),
-      );
+      });
     }
-
-    console.log(`${logPrefix} — completed`);
   } catch (error) {
     console.error(`${logPrefix} — error:`, error.message);
     await Interview.findByIdAndUpdate(interviewId, {
