@@ -109,12 +109,6 @@ const applyToJob = async (req, res) => {
       $inc: { totalApplicants: 1 },
     });
 
-    // await aiResumeAnalysisQueue.add("analyze-resume", {
-    //   applicationId: newApplication._id,
-    //   resume: resumeRef,
-    //   jobId: existingJob._id,
-    // });
-
     await resumeAnalysisQueue.add(
       "analyze-resume",
       {

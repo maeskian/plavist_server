@@ -23,6 +23,7 @@ import InterviewConversation from "../../models/InterviewConversation.js";
 import {
   generateInterviewerResponse,
   generateInterviewGreeting,
+  generateInterviewSession,
 } from "../../services/AiInterviewConversation.js";
 import {
   convertTextToSpeech,
@@ -35,6 +36,7 @@ import { createSkillInterviewForCandidate } from "../../services/createSkillInte
 import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
+import InterviewSession from "../../models/InterviewSession.js";
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -379,21 +381,21 @@ const getInterviewDetailsByToken = async (req, res) => {
         timestamp: message.timestamp,
       }));
 
-    const isCompleted =
-      existingInterview.status === "completed" ||
-      existingInterview.status === "analyzed";
-    const elapsedMinutes = existingInterview.startedAt
-      ? Math.max(
-          0,
-          Math.floor(
-            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-              60000,
-          ),
-        )
-      : 0;
-    const remainingTimeMinutes = existingInterview.startedAt
-      ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
-      : interviewSettings.timeLimitMinutes;
+    // const isCompleted =
+    //   existingInterview.status === "completed" ||
+    //   existingInterview.status === "analyzed";
+    // const elapsedMinutes = existingInterview.startedAt
+    //   ? Math.max(
+    //       0,
+    //       Math.floor(
+    //         (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+    //           60000,
+    //       ),
+    //     )
+    //   : 0;
+    // const remainingTimeMinutes = existingInterview.startedAt
+    //   ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
+    //   : interviewSettings.timeLimitMinutes;
 
     return sendSuccessRes(res, 200, "Interview details fetched successfully", {
       interview: {

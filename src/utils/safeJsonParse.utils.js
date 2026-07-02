@@ -82,7 +82,7 @@ function stripTrailingCommas(json) {
   return json.replace(/,\s*([}\]])/g, "$1");
 }
 
-/** Last-resort: pull string/number fields from malformed JSON-like text. */
+/** Last-resort: pull string/number/object fields from malformed JSON-like text. */
 export function extractLooseJsonFields(raw) {
   const text = String(raw || "");
   const result = {};
@@ -103,6 +103,19 @@ export function extractLooseJsonFields(raw) {
   while ((match = numberFieldRe.exec(text)) !== null) {
     if (!(match[1] in result)) {
       result[match[1]] = Number(match[2]);
+    }
+  }
+
+  // Recover nested objects by finding balanced braces for object-valued fields
+  const objectFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(\{)/g;
+  while ((match = objectFieldRe.exec(text)) !== null) {
+    const key = match[1];
+    if (key in result) continue;
+    const start = match.index + match[0].length - 1;
+    const nested = extractBalancedJson(text.slice(start));
+    if (nested) {
+      const parsed = tryParseJson(nested);
+      if (parsed !== null) result[key] = parsed;
     }
   }
 
@@ -131,9 +144,19 @@ function tryParseJson(candidate) {
   }
 }
 
+/** Decode HTML entities that some Vertex API response wrappers inject. */
+function decodeHtmlEntities(str) {
+  return str
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;/g, "'");
+}
+
 /** Parse JSON from LLM output; repair common formatting issues. */
 export function safeJsonParse(raw) {
-  const cleaned = String(raw || "")
+  const cleaned = decodeHtmlEntities(String(raw || ""))
     .replace(/```json\n?/gi, "")
     .replace(/```\n?/g, "")
     .trim();

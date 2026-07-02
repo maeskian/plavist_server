@@ -11,6 +11,11 @@ export const aiResumeAnalysis = async (
   extractedText,
 ) => {
   try {
+    const safeResumeText = String(extractedText || "")
+      .slice(0, 12000)
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
+      .replace(/"/g, "'");
+
     const prompt = `You are an expert HR recruiter and resume analyst. Analyze the following resume against the job description and provide a structured evaluation.
 
 JOB DETAILS:
@@ -20,7 +25,7 @@ JOB DETAILS:
 - Required Skills: ${Array.isArray(skills) ? skills.join(", ") : skills}
 
 CANDIDATE RESUME TEXT (truncated if long):
-${String(extractedText || "").slice(0, 12000)}
+${safeResumeText}
 
 INSTRUCTIONS:
 1. Extract ALL technical skills found in the resume (frameworks, languages, tools, platforms, etc.). Return skill names as lowercase strings, e.g. "flutter", "dart", "react native", "nodejs". Do not restrict to any fixed list — extract whatever is genuinely in the resume.
@@ -49,7 +54,7 @@ Return ONLY valid JSON with no extra text, comments, or markdown:
         "You are a JSON-only API. Return ONLY valid JSON. No markdown. Keep string values on one line; escape internal double quotes.",
       userPrompt: prompt,
       temperature: 0.2,
-      maxOutputTokens: 2048,
+      maxOutputTokens: 4096,
     });
   } catch (error) {
     console.error("Error in aiResumeAnalysis service:", error);
