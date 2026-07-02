@@ -13,7 +13,6 @@ import subscriptionRoutes from "../modules/subscription/Subscription.routes.js";
 import paymentsRoutes from "../modules/payments/Payments.routes.js";
 import storageRoutes from "../modules/storage/Storage.routes.js";
 import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
-import trackingRoutes from "../modules/tracking/Tracking.routes.js";
 import feedbackRoutes from "../modules/feedback/Feedback.routes.js";
 
 const router = express.Router();
@@ -33,7 +32,6 @@ router.use("/subscriptions", subscriptionRoutes);
 router.use("/payments", paymentsRoutes);
 router.use("/storage", storageRoutes);
 router.use("/dashboard", dashboardRoutes);
-router.use("/tracking", trackingRoutes);
 router.use("/feedback", feedbackRoutes);
 
 export default router;

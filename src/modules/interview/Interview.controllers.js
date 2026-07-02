@@ -335,12 +335,12 @@ const getInterviewDetailsByToken = async (req, res) => {
       existingInterview.status === "analyzed";
     const elapsedMinutes = existingInterview.startedAt
       ? Math.max(
-          0,
-          Math.floor(
-            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-              60000,
-          ),
-        )
+        0,
+        Math.floor(
+          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+          60000,
+        ),
+      )
       : 0;
     const remainingTimeMinutes = existingInterview.startedAt
       ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
@@ -438,8 +438,8 @@ const handleInterviewConversation = async (req, res) => {
         }).lean(),
         isGeneral || isSkillBased
           ? Candidate.findById(existingInterview.candidateId)
-              .select("skills experienceLevel workExperience education")
-              .lean()
+            .select("skills experienceLevel workExperience education")
+            .lean()
           : Promise.resolve(null),
       ]);
 
@@ -764,9 +764,9 @@ const endInterview = async (req, res) => {
     ) {
       const timeTaken = existingInterview.startedAt
         ? Math.round(
-            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-              60000,
-          )
+          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+          60000,
+        )
         : null;
 
       return sendSuccessRes(res, 200, "Interview already completed", {
@@ -792,9 +792,9 @@ const endInterview = async (req, res) => {
 
     const timeTaken = existingInterview.startedAt
       ? Math.round(
-          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-            60000,
-        )
+        (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+        60000,
+      )
       : null;
 
     //Queue evaluating Answers
@@ -808,13 +808,15 @@ const endInterview = async (req, res) => {
 
     // Send completion email
     try {
-      await sendInterviewCompleteEmail({
+
+      await emailQueue.add("send-interview-complete", {
         to: existingInterview.candidateEmail,
         candidateName: existingInterview.candidateName,
         jobTitle: existingInterview.jobId?.title || "the position",
         companyName: existingInterview.companyId?.name,
         timeTaken,
-      });
+      })
+
     } catch (emailError) {
       console.error(
         "[EndInterview] Email send failed (non-critical):",
@@ -1066,7 +1068,7 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
       interviewType: "general",
       status: { $in: ["pending", "in_progress"] },
     });
-    if (existing) {
+    if (existingInterview) {
       return { alreadyExists: true, token: existing.token };
     }
 
@@ -1075,6 +1077,7 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
       candidateId,
       candidateEmail: existingCandidate.contactEmail,
       candidatePhone: existingCandidate.contactPhone,
+      candidateName: existingUser.name,
       interviewType: "general",
       status: "pending",
       timeLimitMinutes: 20,
@@ -1086,17 +1089,16 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
     };
 
     await existingCandidate.save();
-    return { token: interview.token, interviewId: interview._id };
+
+    const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${interview.token}`;
 
     try {
-      await sendInterviewInviteEmail({
+      await emailQueue.add("send-interview-invite", {
         to: existingCandidate.contactEmail,
         candidateName: existingUser.name,
         interviewUrl,
-      });
-      console.log(
-        `[AutoSchedule] ✅ Interview email sent to ${application.applicantEmail}`,
-      );
+      })
+
     } catch (emailError) {
       console.error(
         `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
@@ -1161,4 +1163,5 @@ export {
   getInterviewStatsAdmin,
   getInterviewById,
   uploadInterviewVideo,
+  createGeneralInterviewForCandidate
 };

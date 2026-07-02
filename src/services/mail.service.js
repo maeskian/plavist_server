@@ -303,10 +303,10 @@ export const sendOtpEmail = async (
     ${emailOtpBlock(otp)}
     ${emailMuted("This code expires in <strong>10 minutes</strong>.")}
     ${emailPanel(
-      '<strong style="font-weight:600;">Security</strong><br /><span style="color:' +
-        BRAND.muted +
-        ';">Never share this code. Plavist will never ask for it by phone or chat.</span>',
-    )}
+    '<strong style="font-weight:600;">Security</strong><br /><span style="color:' +
+    BRAND.muted +
+    ';">Never share this code. Plavist will never ask for it by phone or chat.</span>',
+  )}
   `;
 
   await awsSesSend({
@@ -335,42 +335,42 @@ export const sendInterviewInviteEmail = async ({
 }) => {
   const scheduledBlock = scheduledAt
     ? emailMetaTable([
-        ["Scheduled", escapeHtml(new Date(scheduledAt).toLocaleString())],
-      ])
+      ["Scheduled", escapeHtml(new Date(scheduledAt).toLocaleString())],
+    ])
     : "";
 
   const jobSnippet =
     jobDescription && jobDescription.length > 0
       ? emailMuted(
-          escapeHtml(
-            jobDescription.slice(0, 280) +
-              (jobDescription.length > 280 ? "…" : ""),
-          ),
-        )
+        escapeHtml(
+          jobDescription.slice(0, 280) +
+          (jobDescription.length > 280 ? "…" : ""),
+        ),
+      )
       : "";
 
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      `You have been shortlisted for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>. The next step is a short AI-powered interview on Plavist.`,
-    )}
+    `You have been shortlisted for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>. The next step is a short AI-powered interview on Plavist.`,
+  )}
     ${scheduledBlock}
     ${jobSnippet}
     ${emailPanel(
-      '<strong style="font-weight:600;">Interview details</strong><br />' +
-        '<span style="color:' +
-        BRAND.muted +
-        ';">Duration about 15–20 minutes · Voice and text · Stable connection recommended</span>',
-    )}
+    '<strong style="font-weight:600;">Interview details</strong><br />' +
+    '<span style="color:' +
+    BRAND.muted +
+    ';">Duration about 15–20 minutes · Voice and text · Stable connection recommended</span>',
+  )}
     ${emailButton(interviewUrl, "Start interview")}
     ${emailDivider()}
     ${emailParagraph("<strong>Before you begin</strong>")}
     ${emailList([
-      "Use a quiet space with a reliable internet connection",
-      "Allow camera and microphone access when prompted",
-      "Keep your resume nearby for reference",
-      "Answer naturally — the AI evaluates clarity and substance",
-    ])}
+    "Use a quiet space with a reliable internet connection",
+    "Allow camera and microphone access when prompted",
+    "Keep your resume nearby for reference",
+    "Answer naturally — the AI evaluates clarity and substance",
+  ])}
     ${emailMuted("Your interview link stays active for <strong>7 days</strong>.")}
   `;
 
@@ -396,19 +396,19 @@ export const sendGeneralInterviewInviteEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      "Complete your general assessment interview to join the Plavist talent pool and get matched with roles that fit your profile.",
-    )}
+    "Complete your general assessment interview to join the Plavist talent pool and get matched with roles that fit your profile.",
+  )}
     ${emailPanel(
-      '<strong style="font-weight:600;">After you pass</strong><br />' +
-        emailList(
-          [
-            "Browse published jobs and apply in one click",
-            "Receive alerts when new roles match your skills",
-            "Access AI mentor feedback on your interviews",
-          ],
-          false,
-        ),
-    )}
+    '<strong style="font-weight:600;">After you pass</strong><br />' +
+    emailList(
+      [
+        "Browse published jobs and apply in one click",
+        "Receive alerts when new roles match your skills",
+        "Access AI mentor feedback on your interviews",
+      ],
+      false,
+    ),
+  )}
     ${emailButton(interviewUrl, "Start general interview")}
     ${emailMuted("Takes about 15–20 minutes. Link valid for 7 days.")}
   `;
@@ -437,24 +437,24 @@ export const sendInterviewCompleteEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      `Thank you for completing your interview for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
-    )}
+    `Thank you for completing your interview for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
+  )}
     ${emailMetaTable([
-      ["Position", escapeHtml(jobTitle)],
-      ["Company", escapeHtml(companyName)],
-      [
-        "Duration",
-        timeTaken ? `${escapeHtml(String(timeTaken))} min` : "Recorded",
-      ],
-    ])}
+    ["Position", escapeHtml(jobTitle)],
+    ["Company", escapeHtml(companyName)],
+    [
+      "Duration",
+      timeTaken ? `${escapeHtml(String(timeTaken))} min` : "Recorded",
+    ],
+  ])}
     ${emailDivider()}
     ${emailParagraph("<strong>What happens next</strong>")}
     ${emailParagraph(
-      "Our AI is analyzing your responses. The hiring team typically reviews results within 24–48 hours. You will be notified by email and in your dashboard when there is an update.",
-    )}
+    "Our AI is analyzing your responses. The hiring team typically reviews results within 24–48 hours. You will be notified by email and in your dashboard when there is an update.",
+  )}
     ${emailPanel(
-      "If you advance, you will receive next-step instructions here. You can track status anytime in your Plavist dashboard.",
-    )}
+    "If you advance, you will receive next-step instructions here. You can track status anytime in your Plavist dashboard.",
+  )}
   `;
 
   await awsSesSend({
@@ -486,30 +486,29 @@ export const sendAnalysisReadyEmail = async ({
 
   const reportBullets = isRecruiter
     ? [
-        "Overall and dimension scores",
-        "Communication and problem-solving notes",
-        "Hire / no-hire recommendation",
-      ]
+      "Overall and dimension scores",
+      "Communication and problem-solving notes",
+      "Hire / no-hire recommendation",
+    ]
     : [
-        "Score breakdown by dimension",
-        "What went well and what to improve",
-        "Action plan and practice resources",
-      ];
+      "Score breakdown by dimension",
+      "What went well and what to improve",
+      "Action plan and practice resources",
+    ];
 
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(userName)}</strong>,`)}
     ${emailParagraph(intro)}
     ${emailPanel(
-      '<strong style="font-weight:600;">In your report</strong>' +
-        emailList(reportBullets),
-    )}
+    '<strong style="font-weight:600;">In your report</strong>' +
+    emailList(reportBullets),
+  )}
     ${emailButton(dashboardUrl, isRecruiter ? "Review analysis" : "View my report")}
-    ${
-      isRecruiter
-        ? emailMuted(
-            "Compare candidates side by side from your recruiter dashboard.",
-          )
-        : emailMuted("Use the feedback to prepare for your next interview.")
+    ${isRecruiter
+      ? emailMuted(
+        "Compare candidates side by side from your recruiter dashboard.",
+      )
+      : emailMuted("Use the feedback to prepare for your next interview.")
     }
   `;
 
@@ -537,23 +536,23 @@ export const sendCandidateWelcomeEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      "Welcome to Plavist. We help you practice interviews, apply to roles, and receive structured feedback so you can improve with every round.",
-    )}
+    "Welcome to Plavist. We help you practice interviews, apply to roles, and receive structured feedback so you can improve with every round.",
+  )}
     ${emailParagraph("<strong>Get started</strong>")}
     ${emailList(
-      [
-        "Complete your profile and skills",
-        "Take the general assessment interview",
-        "Browse jobs and apply to matches",
-        "Review AI mentor reports after each interview",
-      ],
-      true,
-    )}
+    [
+      "Complete your profile and skills",
+      "Take the general assessment interview",
+      "Browse jobs and apply to matches",
+      "Review AI mentor reports after each interview",
+    ],
+    true,
+  )}
     ${emailButton(verificationUrl, "Go to dashboard")}
     ${emailDivider()}
     ${emailMuted(
-      `Questions? Visit <a href="${getFrontendUrl()}/contact-us" style="color:${BRAND.text};font-weight:500;">contact us</a> or reply to this email.`,
-    )}
+    `Questions? Visit <a href="${getFrontendUrl()}/contact-us" style="color:${BRAND.text};font-weight:500;">contact us</a> or reply to this email.`,
+  )}
   `;
 
   await awsSesSend({
@@ -583,27 +582,27 @@ export const sendRecruiterWelcomeEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(recruiterName)}</strong>,`)}
     ${emailParagraph(
-      `Welcome to Plavist${companyLine}. Screen candidates, run AI interviews, and review structured reports from one hiring workspace.`,
-    )}
+    `Welcome to Plavist${companyLine}. Screen candidates, run AI interviews, and review structured reports from one hiring workspace.`,
+  )}
     ${emailParagraph("<strong>Setup checklist</strong>")}
     ${emailList(
-      [
-        "Add your company profile and logo",
-        "Publish your first job",
-        "Share applications and interview links with candidates",
-        "Review AI analysis in the recruiter dashboard",
-      ],
-      true,
-    )}
+    [
+      "Add your company profile and logo",
+      "Publish your first job",
+      "Share applications and interview links with candidates",
+      "Review AI analysis in the recruiter dashboard",
+    ],
+    true,
+  )}
     ${setupUrl ? emailButton(setupUrl, "Set up company") : ""}
     ${emailDivider()}
     ${emailParagraph("<strong>Platform capabilities</strong>")}
     ${emailMetaTable([
-      ["AI screening", "Resume and JD matching"],
-      ["Interviews", "Voice and structured Q&A"],
-      ["Reports", "Scores and recommendations"],
-      ["Talent pool", "Pre-screened candidates"],
-    ])}
+    ["AI screening", "Resume and JD matching"],
+    ["Interviews", "Voice and structured Q&A"],
+    ["Reports", "Scores and recommendations"],
+    ["Talent pool", "Pre-screened candidates"],
+  ])}
   `;
 
   await awsSesSend({
@@ -630,21 +629,21 @@ export const sendApplicationReceivedEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      `We received your application for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
-    )}
+    `We received your application for <strong>${escapeHtml(jobTitle)}</strong> at <strong>${escapeHtml(companyName)}</strong>.`,
+  )}
     ${emailMetaTable([
-      ["Position", escapeHtml(jobTitle)],
-      ["Company", escapeHtml(companyName)],
-    ])}
+    ["Position", escapeHtml(jobTitle)],
+    ["Company", escapeHtml(companyName)],
+  ])}
     ${emailParagraph("<strong>Next steps</strong>")}
     ${emailList(
-      [
-        "AI reviews your profile against the role",
-        "If shortlisted, you receive an interview link by email",
-        "Complete the interview and await the hiring decision",
-      ],
-      true,
-    )}
+    [
+      "AI reviews your profile against the role",
+      "If shortlisted, you receive an interview link by email",
+      "Complete the interview and await the hiring decision",
+    ],
+    true,
+  )}
     ${emailButton(dashboardUrl, "Track application", "secondary")}
     ${emailMuted("Initial screening usually completes within 24 hours.")}
   `;
@@ -673,23 +672,23 @@ export const sendOfferEmail = async ({
   const body = `
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(
-      `Congratulations. <strong>${escapeHtml(companyName)}</strong> would like to offer you the role of <strong>${escapeHtml(jobTitle)}</strong>.`,
-    )}
+    `Congratulations. <strong>${escapeHtml(companyName)}</strong> would like to offer you the role of <strong>${escapeHtml(jobTitle)}</strong>.`,
+  )}
     ${emailPanel(
-      "Review the offer details, terms, and onboarding steps in your Plavist dashboard.",
-    )}
+    "Review the offer details, terms, and onboarding steps in your Plavist dashboard.",
+  )}
     ${emailButton(offerUrl, "Review offer")}
     ${emailDivider()}
     ${emailParagraph("<strong>Typical next steps</strong>")}
     ${emailList(
-      [
-        "Review compensation and role details",
-        "Sign required agreements",
-        "Complete onboarding tasks",
-        "Coordinate your start date with the team",
-      ],
-      true,
-    )}
+    [
+      "Review compensation and role details",
+      "Sign required agreements",
+      "Complete onboarding tasks",
+      "Coordinate your start date with the team",
+    ],
+    true,
+  )}
     ${emailMuted("Reach out to the hiring team if you have any questions.")}
   `;
 
@@ -809,8 +808,8 @@ export const sendNewJobMatchEmail = async ({
       ) +
       (matchingSkills.length
         ? emailMuted(
-            `Matching skills: ${escapeHtml(matchingSkills.join(", "))}.`,
-          )
+          `Matching skills: ${escapeHtml(matchingSkills.join(", "))}.`,
+        )
         : ""),
     ctaUrl: jobUrl,
     ctaLabel: "View job",
@@ -827,8 +826,8 @@ export const sendRejectionWithReportEmail = async ({
     ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
     ${emailParagraph(escapeHtml(summary))}
     ${emailParagraph(
-      `Your detailed feedback report for <strong>${escapeHtml(jobTitle)}</strong> is available. Use it to understand gaps and prepare for future interviews.`,
-    )}
+    `Your detailed feedback report for <strong>${escapeHtml(jobTitle)}</strong> is available. Use it to understand gaps and prepare for future interviews.`,
+  )}
     ${emailButton(reportUrl, "View analysis report")}
   `;
 

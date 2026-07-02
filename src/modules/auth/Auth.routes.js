@@ -9,8 +9,11 @@ import {
   resetPassword,
   resendOtp,
 } from "./Auth.controllers.js";
+import { strictLimiter } from "../../config/rateLimit.config.js";
 
 const router = Router();
+
+router.use(strictLimiter);
 
 //Register Route
 router.post("/register", register);

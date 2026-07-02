@@ -10,7 +10,12 @@ import { notifyMatchingCandidates } from "../services/notifyTalentPool.service.j
 import * as mail from "../services/mail.service.js";
 
 // ─── Retry config: 3 attempts, wait 30s then 60s then 120s between retries ───
-const defaultJobOptions = { connection: redisConnection, concurrency: 5 };
+const defaultJobOptions = {
+  connection: redisConnection,
+  concurrency: 5,
+  attempts: 5,
+  backoff: { type: "exponential", delay: 5000 },
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WORKER 1: Resume Analysis

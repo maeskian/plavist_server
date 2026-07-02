@@ -4,6 +4,7 @@ import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import appRoutes from "./routes/index.js";
+import rateLimit from "express-rate-limit";
 
 const corsOrigins = [
   "http://localhost:3000",
@@ -12,6 +13,7 @@ const corsOrigins = [
   "https://plavist.com",
   "http://plavist.com",
 ];
+
 if (process.env.FRONTEND_URL) {
   corsOrigins.push(process.env.FRONTEND_URL.replace(/\/$/, ""));
 }
@@ -44,7 +46,9 @@ app.post(
 
 app.use(express.json());
 
-app.use(morgan("dev"));
+if (process.env.environment !== "production") {
+  app.use(morgan("dev"));
+}
 
 app.get("/", (req, res) => {
   res.send("Hello! I am Plavist server");
