@@ -1,13 +1,3 @@
-/**
- * Vertex AI model routing — tune via .env without code changes.
- *
- * Recommended production setup (speed + quality):
- *   VERTEX_GEMINI_FAST_MODEL=gemini-2.5-flash-lite     (live interview turns)
- *   VERTEX_GEMINI_MODEL=gemini-2.5-flash               (jobs, questions, JSON)
- *   VERTEX_GEMINI_ANALYSIS_MODEL=gemini-2.5-flash      (resume + post-interview; use gemini-2.5-pro for max quality)
- *   VERTEX_GEMINI_TTS_MODEL=gemini-2.5-flash-tts       (low-latency TTS on Vertex)
- */
-
 export const VERTEX_FAST_MODEL =
   process.env.VERTEX_GEMINI_FAST_MODEL ||
   process.env.VERTEX_GEMINI_MODEL ||

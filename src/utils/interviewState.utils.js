@@ -16,6 +16,26 @@ const SKIP_PATTERNS = [
   /\bstop\s+asking\b/i,
 ];
 
+const REPEAT_PATTERNS = [
+  /\brepeat\b/i,
+  /\bsay\s+(that|it)\s+again\b/i,
+  /\bcan\s+you\s+(please\s+)?repeat\b/i,
+  /\bplease\s+repeat\b/i,
+  /\bdidn'?t\s+(hear|catch|understand)\b/i,
+  /\bcome\s+again\b/i,
+  /\bpardon\b/i,
+  /\bwhat\s+(did\s+you|was\s+the)\s+(say|question)\b/i,
+  /\bcan\s+you\s+(re-?ask|re-?state|re-?phrase)\b/i,
+  /\bonce\s+more\b/i,
+  /\bsay\s+again\b/i,
+];
+
+export const detectRepeatRequest = (text = "") => {
+  const t = String(text).trim();
+  if (!t) return false;
+  return REPEAT_PATTERNS.some((p) => p.test(t));
+};
+
 const GREETING_ONLY = /^(hi|hello|hey|hii+|helllo+|yo|sup|ok|okay|yes|no|like|um|uh)[\s!.?]*$/i;
 
 const LOW_EFFORT_MAX_WORDS = 4;
@@ -125,6 +145,7 @@ export const parseInterviewState = (messages = []) => {
     lastMainQuestionText: lastMainQuestion?.content || "",
     lastCandidateText: lastCandidate?.content || "",
     wantsSkip: detectSkipRequest(lastCandidate?.content),
+    wantsRepeat: detectRepeatRequest(lastCandidate?.content),
     isLowEffort: detectLowEffortAnswer(lastCandidate?.content),
     askedQuestionTexts,
     allAiSpoken,

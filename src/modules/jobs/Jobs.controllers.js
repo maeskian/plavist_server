@@ -127,7 +127,12 @@ const createJob = async (req, res) => {
     if (jobStatus === "published") {
       const check = await assertCanPublishJob(existingCompany._id, userId);
       if (!check.allowed) {
-        return sendErrorRes(res, 403, { code: check.code, ...check }, check.message);
+        return sendErrorRes(
+          res,
+          403,
+          { code: check.code, ...check },
+          check.message,
+        );
       }
     }
 
@@ -136,8 +141,7 @@ const createJob = async (req, res) => {
     await registerSkills(normalizedSkills);
 
     const salaryDisclosed = disclosed !== false;
-    const resolvedCurrency =
-      currency || defaultCurrencyForJobType(jobType);
+    const resolvedCurrency = currency || defaultCurrencyForJobType(jobType);
 
     const newJob = await Jobs.create({
       title: title.trim(),
@@ -154,7 +158,7 @@ const createJob = async (req, res) => {
         : defaultApplicationDeadline(),
       skills: normalizedSkills.length ? normalizedSkills : ["general"],
       location: locationObj,
-      salary: salaryDisclosed ? salary ?? null : null,
+      salary: salaryDisclosed ? (salary ?? null) : null,
       currency: resolvedCurrency,
       disclosed: salaryDisclosed,
       equity: equity ?? 0,
@@ -171,80 +175,6 @@ const createJob = async (req, res) => {
   } catch (error) {
     console.error("Error in createJob controller:", error);
     sendErrorRes(res, 500, error, "Failed to create job");
-  }
-};
-
-// Generate AI job draft only (no database write)
-const generateJobDraftWithAI = async (req, res) => {
-  try {
-    const {
-      title,
-      description,
-      jobType,
-      mode,
-      workType,
-      experienceLevel,
-      applicationDeadline,
-      skills,
-      location,
-      salary,
-      disclosed,
-      equity,
-      currency,
-    } = req.body;
-
-    if (!title?.trim() || !description?.trim() || !jobType) {
-      return sendValidationRes(
-        res,
-        null,
-        "Title, description, and jobType are required",
-      );
-    }
-
-    const slug = generateSlug(title);
-    const overrides = { workType };
-    if (mode) overrides.mode = mode;
-    if (experienceLevel) overrides.experienceLevel = experienceLevel;
-    if (applicationDeadline)
-      overrides.applicationDeadline = applicationDeadline;
-    if (skills) overrides.skills = Array.isArray(skills) ? skills : [skills];
-    if (location && typeof location === "object" && Object.keys(location).length > 0)
-      overrides.location = location;
-    if (salary !== undefined) overrides.salary = salary;
-    if (disclosed !== undefined) overrides.disclosed = disclosed;
-    if (equity !== undefined) overrides.equity = equity;
-
-    const aiJob = await createAiJob(
-      title,
-      description,
-      slug,
-      jobType,
-      overrides,
-    );
-
-    const normalizedSkills = normalizeSkills(aiJob.skills);
-
-    return sendSuccessRes(res, 200, "AI job draft generated", {
-      draft: {
-        title: aiJob.title || title,
-        description: aiJob.description || description,
-        jobType,
-        mode: aiJob.mode || mode || "remote",
-        workType: aiJob.workType || workType || "full-time",
-        experienceLevel: aiJob.experienceLevel || experienceLevel || "mid-level",
-        applicationDeadline: aiJob.applicationDeadline,
-        skills: normalizedSkills,
-        location: aiJob.location || buildLocationObj(location),
-        salary: aiJob.disclosed === false ? null : aiJob.salary ?? null,
-        currency: currency || defaultCurrencyForJobType(jobType),
-        disclosed: aiJob.disclosed !== false,
-        equity: aiJob.equity ?? 0,
-        status: "draft",
-      },
-    });
-  } catch (error) {
-    console.error("Error in generateJobDraftWithAI:", error);
-    return sendErrorRes(res, 500, error, "Failed to generate AI job draft");
   }
 };
 
@@ -326,7 +256,12 @@ const createJobWithAI = async (req, res) => {
     if (jobStatus === "published") {
       const check = await assertCanPublishJob(existingCompany._id, userId);
       if (!check.allowed) {
-        return sendErrorRes(res, 403, { code: check.code, ...check }, check.message);
+        return sendErrorRes(
+          res,
+          403,
+          { code: check.code, ...check },
+          check.message,
+        );
       }
     }
 
@@ -343,9 +278,8 @@ const createJobWithAI = async (req, res) => {
         : defaultApplicationDeadline(),
       skills: normalizedSkills.length ? normalizedSkills : ["general"],
       location: aiJob.location,
-      salary: salaryDisclosed ? aiJob.salary ?? null : null,
-      currency:
-        req.body.currency || defaultCurrencyForJobType(jobType),
+      salary: salaryDisclosed ? (aiJob.salary ?? null) : null,
+      currency: req.body.currency || defaultCurrencyForJobType(jobType),
       disclosed: salaryDisclosed,
       equity: aiJob.equity ?? 0,
       createdBy: userId,
@@ -563,7 +497,12 @@ const updateJob = async (req, res) => {
     ) {
       const check = await assertCanPublishJob(previous.companyId, userId);
       if (!check.allowed) {
-        return sendErrorRes(res, 403, { code: check.code, ...check }, check.message);
+        return sendErrorRes(
+          res,
+          403,
+          { code: check.code, ...check },
+          check.message,
+        );
       }
     }
 
@@ -572,10 +511,7 @@ const updateJob = async (req, res) => {
       return sendErrorRes(res, 404, null, "Job not found");
     }
 
-    if (
-      job.status === "published" &&
-      previous?.status !== "published"
-    ) {
+    if (job.status === "published" && previous?.status !== "published") {
       notifyMatchingCandidates(job._id).catch((e) =>
         console.error("[Jobs] talent pool notify:", e.message),
       );
@@ -827,7 +763,6 @@ const jobsStatsAdmin = async (req, res) => {
 
 export {
   createJob,
-  generateJobDraftWithAI,
   createJobWithAI,
   getMyJobs,
   getJobs,

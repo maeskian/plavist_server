@@ -22,14 +22,22 @@ const InterviewConversationSchema = new Schema({
 
       type: {
         type: String,
-        enum: ["question", "answer", "feedback", "followup"],
+        enum: [
+          "question",
+          "answer",
+          "feedback",
+          "followup",
+          "code_discussion",
+          "submission",
+          "evaluation",
+        ],
       },
 
-      evaluation: {
-        relevance: Number,
-        depth: Number,
-        clarity: Number,
-        overall: Number,
+      metadata: {
+        questionId: String,
+        codeSnippet: String, // Current code when this message was sent
+        isFinalSubmission: Boolean,
+        testResults: Array, // For submissions
       },
 
       decision: {

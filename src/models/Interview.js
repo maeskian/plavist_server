@@ -46,10 +46,12 @@ const interviewSchema = new Schema(
     scheduledAt: { type: Date, default: null },
     interviewNotes: { type: String, default: "" },
     metadata: { type: Schema.Types.Mixed, default: {} },
-    timeLimitMinutes: { type: Number, default: 30 },
+    timeLimitMinutes: { type: Number, default: 45 },
     questionsAsked: { type: Number, default: 0 },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
+
+    //For the Recruiter
     aiAnalysis: {
       overallScore: { type: Number, min: 0, max: 100, default: null },
       communicationScore: { type: Number, min: 0, max: 100, default: null },
@@ -66,6 +68,8 @@ const interviewSchema = new Schema(
       },
       analyzedAt: { type: Date, default: null },
     },
+
+    //For Candidate
     candidateMentorAnalysis: {
       status: {
         type: String,
