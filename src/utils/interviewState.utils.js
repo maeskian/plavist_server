@@ -119,7 +119,10 @@ export const extractMainQuestionTexts = (messages = []) => {
  */
 export const parseInterviewState = (messages = []) => {
   const aiMessages = messages.filter((m) => m.role === "ai");
-  const mainQuestions = aiMessages.filter((m) => m.type === "question");
+  // Count "question" type — also accept "verbal" for backward compat with old saved messages
+  const mainQuestions = aiMessages.filter(
+    (m) => m.type === "question" || m.type === "verbal",
+  );
   const lastMainQuestion = mainQuestions[mainQuestions.length - 1] || null;
 
   let followUpsOnCurrent = 0;

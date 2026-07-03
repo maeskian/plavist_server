@@ -27,10 +27,17 @@ const InterviewConversationSchema = new Schema({
           "answer",
           "feedback",
           "followup",
+          "code-solve",
+          "code-review",
           "code_discussion",
           "submission",
           "evaluation",
         ],
+      },
+
+      problemType: {
+        type: String,
+        enum: ["verbal", "code-solving", "code-review"],
       },
 
       metadata: {

@@ -37,6 +37,7 @@ import { restartGeneralInterviewForCandidate } from "../../services/createGenera
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
+import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -372,7 +373,7 @@ const getInterviewDetailsByToken = async (req, res) => {
       .filter(
         (message) =>
           message.role === "ai" &&
-          (message.type === "question" || message.type === "followup"),
+          (message.type === "question" || message.type === "followup" || message.type === "verbal"),
       )
       .map((message, index) => ({
         questionNumber: index + 1,
@@ -683,8 +684,7 @@ const handleInterviewConversation = async (req, res) => {
     // REMOVED: Redundant AiSettings query from here
 
     const convState = parseInterviewState(conversationAfterAnswer.messages);
-    const mainQuestionsAsked =
-      convState.mainQuestionCount || existingInterview.questionsAsked || 1;
+    const mainQuestionsAsked = existingInterview.questionsAsked || convState.mainQuestionCount || 1;
 
     const aiResponse = await generateInterviewerResponse({
       interviewId: existingInterview._id.toString(),
@@ -1209,6 +1209,223 @@ const startGeneralInterview = async (req, res) => {
   }
 };
 
+// ─── POST /interview/code/run/:token ─────────────────────────────────────────
+const runCode = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { language, code, questionId } = req.body;
+
+    if (!language || !code || !questionId) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "language, code, and questionId are required",
+      );
+    }
+
+    const interview = await Interview.findOne({ token });
+    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
+
+    if (["completed", "analyzed"].includes(interview.status)) {
+      return sendErrorRes(
+        res,
+        410,
+        null,
+        "This interview has already been completed",
+      );
+    }
+
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
+    });
+    const question = session?.questions?.find(
+      (q) => q.questionId === questionId,
+    );
+
+    if (!question)
+      return sendErrorRes(res, 404, null, "Question not found in session");
+    if (!question.testCases?.length) {
+      return sendErrorRes(res, 400, null, "This question has no test cases");
+    }
+
+    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
+
+    const results = await Promise.all(
+      question.testCases.map((tc) => runTestCase(code, languageId, tc)),
+    );
+
+    return sendSuccessRes(res, 200, "Code executed", { results });
+  } catch (error) {
+    console.error("[runCode] Error:", error.message);
+    return sendErrorRes(res, 500, error, "Failed to run code");
+  }
+};
+
+// ─── POST /interview/code/submit/:token ──────────────────────────────────────
+const submitCode = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { language, code, questionId } = req.body;
+
+    if (!language || !code || !questionId) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "language, code, and questionId are required",
+      );
+    }
+
+    const interview = await Interview.findOne({ token })
+      .populate("jobId", "title description experienceLevel skills")
+      .populate("companyId", "name");
+
+    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
+
+    if (["completed", "analyzed"].includes(interview.status)) {
+      return sendErrorRes(
+        res,
+        410,
+        null,
+        "This interview has already been completed",
+      );
+    }
+
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
+    });
+    const question = session?.questions?.find(
+      (q) => q.questionId === questionId,
+    );
+
+    if (!question)
+      return sendErrorRes(res, 404, null, "Question not found in session");
+
+    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
+
+    const results = await Promise.all(
+      (question.testCases ?? []).map((tc) => runTestCase(code, languageId, tc)),
+    );
+
+    const passedCount = results.filter((r) => r.passed).length;
+    const total = results.length;
+
+    // Save submission to DB
+    await InterviewSession.updateOne(
+      { interviewId: interview._id, "questions.questionId": questionId },
+      {
+        $set: {
+          "questions.$.currentCandidateCode": code,
+          "questions.$.status": "submitted",
+          "questions.$.completedAt": new Date(),
+        },
+      },
+    );
+
+    // Build a summary for the AI to continue the conversation
+    const codeSummary = `Candidate submitted code for: ${question.questionText}
+Language: ${language}
+Test results: ${passedCount}/${total} passed
+Code:
+\`\`\`${language}
+${code}
+\`\`\``;
+
+    // Reuse the existing conversation handler logic
+    const existingConversation = await InterviewConversation.findOneAndUpdate(
+      { interviewId: interview._id.toString() },
+      {
+        $push: {
+          messages: { role: "candidate", content: codeSummary, type: "answer" },
+        },
+      },
+      { returnDocument: "after", upsert: true },
+    );
+
+    let candidateContext = interview.cachedContext?.candidateContext;
+    let interviewSettings = interview.cachedContext?.interviewSettings;
+
+    if (!candidateContext || !interviewSettings) {
+      const aiSettingsDoc = await AiSettings.findOne({
+        companyId: interview.companyId?._id || interview.companyId,
+      }).lean();
+      interviewSettings = getEffectiveInterviewSettings(
+        aiSettingsDoc?.interview,
+      );
+      candidateContext = {
+        skills: interview.jobId?.skills || [],
+        experienceLevel: interview.jobId?.experienceLevel || null,
+        workExperience: [],
+        education: [],
+      };
+    }
+
+    const convState = parseInterviewState(existingConversation.messages);
+    const mainQuestionsAsked =
+      convState.mainQuestionCount || interview.questionsAsked || 1;
+
+    const aiResponse = await generateInterviewerResponse({
+      interviewId: interview._id.toString(),
+      jobTitle: interview.jobId?.title || null,
+      jobDescription: interview.jobId?.description || null,
+      experienceLevel:
+        candidateContext.experienceLevel ||
+        interview.jobId?.experienceLevel ||
+        null,
+      skills: candidateContext.skills,
+      candidateName: interview.candidateName,
+      companyName: interview.companyId?.name || "Plavist",
+      messages: existingConversation.messages,
+      questionsAsked: mainQuestionsAsked,
+      settings: interviewSettings,
+      interviewType: interview.interviewType || "job_specific",
+      candidateContext,
+    });
+
+    if (aiResponse.action === "next_question") {
+      interview.questionsAsked = aiResponse.questionNumber;
+      await interview.save();
+    }
+
+    const messageType =
+      aiResponse.action === "followup"
+        ? "followup"
+        : aiResponse.action === "prompt_end"
+          ? "feedback"
+          : "question";
+
+    await InterviewConversation.findOneAndUpdate(
+      { interviewId: interview._id.toString() },
+      {
+        $push: {
+          messages: {
+            role: "ai",
+            content: aiResponse.content,
+            type: messageType,
+            decision: { action: aiResponse.action },
+          },
+        },
+      },
+    );
+
+    return sendSuccessRes(res, 200, "Code submitted", {
+      results,
+      passedCount,
+      total,
+      aiMessage: aiResponse.content,
+      action: aiResponse.action,
+      questionsAsked: interview.questionsAsked,
+      questionType: aiResponse.questionType || "verbal",
+      promptEnd: aiResponse.action === "prompt_end",
+      evaluation: aiResponse.evaluation || null,
+    });
+  } catch (error) {
+    console.error("[submitCode] Error:", error.message);
+    return sendErrorRes(res, 500, error, "Failed to submit code");
+  }
+};
+
 export {
   scheduleInterview,
   startSkillInterview,
@@ -1224,4 +1441,6 @@ export {
   getInterviewById,
   uploadInterviewVideo,
   createGeneralInterviewForCandidate,
+  runCode,
+  submitCode,
 };

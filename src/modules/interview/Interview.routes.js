@@ -15,6 +15,8 @@ import {
   startSkillInterview,
   startGeneralInterview,
   uploadInterviewVideo,
+  runCode,
+  submitCode,
 } from "./Interview.controllers.js";
 import upload, { videoUpload } from "../../middlewares/upload.middleware.js";
 
@@ -98,5 +100,9 @@ router.post(
   verifyRole("candidate"),
   generateTTSAudio,
 );
+
+// Code execution routes
+router.post("/code/run/:token", verifyToken, verifyRole("candidate"), runCode);
+router.post("/code/submit/:token", verifyToken, verifyRole("candidate"), submitCode);
 
 export default router;
