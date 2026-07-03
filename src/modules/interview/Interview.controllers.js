@@ -373,7 +373,9 @@ const getInterviewDetailsByToken = async (req, res) => {
       .filter(
         (message) =>
           message.role === "ai" &&
-          (message.type === "question" || message.type === "followup" || message.type === "verbal"),
+          (message.type === "question" ||
+            message.type === "followup" ||
+            message.type === "verbal"),
       )
       .map((message, index) => ({
         questionNumber: index + 1,
@@ -684,7 +686,8 @@ const handleInterviewConversation = async (req, res) => {
     // REMOVED: Redundant AiSettings query from here
 
     const convState = parseInterviewState(conversationAfterAnswer.messages);
-    const mainQuestionsAsked = existingInterview.questionsAsked || convState.mainQuestionCount || 1;
+    const mainQuestionsAsked =
+      existingInterview.questionsAsked || convState.mainQuestionCount || 1;
 
     const aiResponse = await generateInterviewerResponse({
       interviewId: existingInterview._id.toString(),
@@ -1123,8 +1126,7 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
     }
 
     //Find if general Interview has been created for the user
-    const existingInterview = await Interview.findOne;
-    ({
+    const existingInterview = await Interview.findOne({
       candidateId,
       interviewType: "general",
       status: { $in: ["pending", "in_progress"] },
