@@ -29,7 +29,8 @@ export const getInterviewDifficultyProfile = (
       description: `Screening-grade behavioral interview. Expect structured answers with real examples.
 Topics: ownership, communication, learning agility, handling pressure, teamwork, accountability.
 Difficulty stays consistent across all 5 questions — do NOT soften because of weak prior answers.`,
-      depth: "Ask for specific situations, actions, and outcomes. One focused question per turn.",
+      depth:
+        "Ask for specific situations, actions, and outcomes. One focused question per turn.",
     };
   }
 
@@ -48,7 +49,8 @@ Difficulty stays consistent across all 5 questions — do NOT soften because of 
       description: `Technical and experience interview scaled to ${exp} level.
 Probe real projects, technical decisions, trade-offs, debugging, and impact.
 Questions must reference candidate skills when possible. Stay challenging — this filters for top talent.`,
-      depth: "Require concrete technical detail: tools used, your role, decisions made, and measurable impact.",
+      depth:
+        "Require concrete technical detail: tools used, your role, decisions made, and measurable impact.",
     };
   }
 
@@ -111,7 +113,9 @@ export const formatCandidateContext = (ctx = {}) => {
     ctx.workExperience.slice(0, 4).forEach((w) => {
       const role = w.role || "Role";
       const company = w.companyName || "Company";
-      const desc = w.description ? ` — ${String(w.description).slice(0, 180)}` : "";
+      const desc = w.description
+        ? ` — ${String(w.description).slice(0, 180)}`
+        : "";
       lines.push(`- ${role} at ${company}${desc}`);
     });
   }
@@ -123,5 +127,7 @@ export const formatCandidateContext = (ctx = {}) => {
       );
     });
   }
-  return lines.length ? lines.join("\n") : "No detailed profile available — ask broadly but still avoid generic questions.";
+  return lines.length
+    ? lines.join("\n")
+    : "No detailed profile available — ask broadly but still avoid generic questions.";
 };

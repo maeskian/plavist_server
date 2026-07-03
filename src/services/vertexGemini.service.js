@@ -1,10 +1,3 @@
-/**
- * Shared Google Cloud Vertex AI client (@google/genai).
- * All text AI (jobs, resume, interviews) + TTS use this — not Groq.
- *
- * Auth: Application Default Credentials or GOOGLE_APPLICATION_CREDENTIALS.
- * Console: project Plavist-MVP, location us-central1.
- */
 import { GoogleGenAI } from "@google/genai";
 import {
   safeJsonParse,

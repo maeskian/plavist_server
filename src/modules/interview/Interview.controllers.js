@@ -23,6 +23,7 @@ import InterviewConversation from "../../models/InterviewConversation.js";
 import {
   generateInterviewerResponse,
   generateInterviewGreeting,
+  generateInterviewSession,
 } from "../../services/AiInterviewConversation.js";
 import {
   convertTextToSpeech,
@@ -35,6 +36,8 @@ import { createSkillInterviewForCandidate } from "../../services/createSkillInte
 import { restartGeneralInterviewForCandidate } from "../../services/createGeneralInterview.service.js";
 import { isRetryCooldownActive } from "../../utils/candidateProfileStatus.utils.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
+import InterviewSession from "../../models/InterviewSession.js";
+import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
@@ -266,7 +269,7 @@ const getInterviewDetailsByToken = async (req, res) => {
     const { token } = req.params;
 
     const existingInterview = await Interview.findOne({ token })
-      .populate("jobId", "title")
+      .populate("jobId", "title description experienceLevel skills")
       .populate("companyId", "name");
 
     if (!existingInterview) {
@@ -278,6 +281,7 @@ const getInterviewDetailsByToken = async (req, res) => {
       );
     }
 
+    // Skill-based interview gate checks
     if (
       existingInterview.interviewType === "skill_based" &&
       existingInterview.candidateId
@@ -317,11 +321,61 @@ const getInterviewDetailsByToken = async (req, res) => {
     const interviewSettings = getEffectiveInterviewSettings(
       aiSettings?.interview,
     );
+
+    // ============================
+    // NEW: Interview Session Handling
+    // ============================
+    let interviewSession = await InterviewSession.findOne({
+      interviewId: existingInterview._id,
+    });
+
+    // Create session if it doesn't exist (first time loading)
+    if (!interviewSession) {
+      console.log(
+        `[Interview] Creating new InterviewSession for ${existingInterview._id}`,
+      );
+
+      interviewSession = await generateInterviewSession({
+        interviewId: existingInterview._id,
+        jobTitle: existingInterview.jobId?.title,
+        jobDescription: existingInterview.jobId?.description,
+        experienceLevel: existingInterview.jobId?.experienceLevel,
+        skills: existingInterview.jobId?.skills || [],
+        companyName: existingInterview.companyId?.name || "Plavist",
+        settings: interviewSettings,
+        interviewType: existingInterview.interviewType || "job_specific",
+      });
+
+      console.log("This is the resposen from: ", interviewSession);
+    }
+
+    // Calculate time
+    const isCompleted =
+      existingInterview.status === "completed" ||
+      existingInterview.status === "analyzed";
+
+    const elapsedMinutes = existingInterview.startedAt
+      ? Math.max(
+          0,
+          Math.floor(
+            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+              60000,
+          ),
+        )
+      : 0;
+
+    const remainingTimeMinutes = existingInterview.startedAt
+      ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
+      : interviewSettings.timeLimitMinutes;
+
+    // Existing askedQuestions logic
     const askedQuestions = (conversation?.messages || [])
       .filter(
         (message) =>
           message.role === "ai" &&
-          (message.type === "question" || message.type === "followup"),
+          (message.type === "question" ||
+            message.type === "followup" ||
+            message.type === "verbal"),
       )
       .map((message, index) => ({
         questionNumber: index + 1,
@@ -330,21 +384,21 @@ const getInterviewDetailsByToken = async (req, res) => {
         timestamp: message.timestamp,
       }));
 
-    const isCompleted =
-      existingInterview.status === "completed" ||
-      existingInterview.status === "analyzed";
-    const elapsedMinutes = existingInterview.startedAt
-      ? Math.max(
-        0,
-        Math.floor(
-          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-          60000,
-        ),
-      )
-      : 0;
-    const remainingTimeMinutes = existingInterview.startedAt
-      ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
-      : interviewSettings.timeLimitMinutes;
+    // const isCompleted =
+    //   existingInterview.status === "completed" ||
+    //   existingInterview.status === "analyzed";
+    // const elapsedMinutes = existingInterview.startedAt
+    //   ? Math.max(
+    //       0,
+    //       Math.floor(
+    //         (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+    //           60000,
+    //       ),
+    //     )
+    //   : 0;
+    // const remainingTimeMinutes = existingInterview.startedAt
+    //   ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
+    //   : interviewSettings.timeLimitMinutes;
 
     return sendSuccessRes(res, 200, "Interview details fetched successfully", {
       interview: {
@@ -381,6 +435,11 @@ const getInterviewDetailsByToken = async (req, res) => {
       progress: {
         elapsedMinutes,
         remainingTimeMinutes,
+      },
+      session: {
+        // ← NEW: Send full session to frontend
+        questions: interviewSession.questions,
+        currentQuestionId: interviewSession.currentQuestionId,
       },
       askedQuestions,
       messages: conversation?.messages || [],
@@ -438,8 +497,8 @@ const handleInterviewConversation = async (req, res) => {
         }).lean(),
         isGeneral || isSkillBased
           ? Candidate.findById(existingInterview.candidateId)
-            .select("skills experienceLevel workExperience education")
-            .lean()
+              .select("skills experienceLevel workExperience education")
+              .lean()
           : Promise.resolve(null),
       ]);
 
@@ -498,6 +557,7 @@ const handleInterviewConversation = async (req, res) => {
 
       try {
         aiGreeting = await generateInterviewGreeting({
+          interviewId: existingInterview._id.toString(),
           jobTitle: existingInterview.jobId?.title || null,
           jobDescription: existingInterview.jobId?.description || null,
           experienceLevel:
@@ -507,9 +567,9 @@ const handleInterviewConversation = async (req, res) => {
           skills: candidateContext.skills,
           candidateName: existingInterview.candidateName,
           companyName: existingInterview.companyId?.name || "Plavist",
-          settings: interviewSettings, // Using Cached Variables
+          settings: interviewSettings,
           interviewType,
-          candidateContext, // Using Cached Variables
+          candidateContext,
         });
 
         if (!aiGreeting?.content?.trim()) {
@@ -627,9 +687,10 @@ const handleInterviewConversation = async (req, res) => {
 
     const convState = parseInterviewState(conversationAfterAnswer.messages);
     const mainQuestionsAsked =
-      convState.mainQuestionCount || existingInterview.questionsAsked || 1;
+      existingInterview.questionsAsked || convState.mainQuestionCount || 1;
 
     const aiResponse = await generateInterviewerResponse({
+      interviewId: existingInterview._id.toString(),
       jobTitle: existingInterview.jobId?.title || null,
       jobDescription: existingInterview.jobId?.description || null,
       experienceLevel:
@@ -641,9 +702,9 @@ const handleInterviewConversation = async (req, res) => {
       companyName: existingInterview.companyId?.name || "Plavist",
       messages: conversationAfterAnswer.messages,
       questionsAsked: mainQuestionsAsked,
-      settings: interviewSettings, // Using Cached Variables
+      settings: interviewSettings,
       interviewType,
-      candidateContext, // Using Cached Variables
+      candidateContext,
     });
 
     if (aiResponse.action === "next_question") {
@@ -652,7 +713,7 @@ const handleInterviewConversation = async (req, res) => {
     }
 
     const displayQuestionNumber =
-      aiResponse.action === "followup"
+      aiResponse.action === "followup" || aiResponse.action === "repeat"
         ? mainQuestionsAsked
         : aiResponse.action === "next_question"
           ? aiResponse.questionNumber
@@ -661,9 +722,11 @@ const handleInterviewConversation = async (req, res) => {
     const messageType =
       aiResponse.action === "followup"
         ? "followup"
-        : aiResponse.action === "prompt_end"
-          ? "feedback"
-          : "question";
+        : aiResponse.action === "repeat"
+          ? "question"
+          : aiResponse.action === "prompt_end"
+            ? "feedback"
+            : "question";
 
     const updatedConversation = await InterviewConversation.findOneAndUpdate(
       { interviewId: existingInterview._id.toString() },
@@ -693,6 +756,8 @@ const handleInterviewConversation = async (req, res) => {
       action: aiResponse.action,
       questionNumber: displayQuestionNumber,
       questionsAsked: existingInterview.questionsAsked,
+      questionType: aiResponse.questionType || "verbal",
+      codingQuestion: aiResponse.codingQuestion || null,
       messages: updatedConversation.messages,
     });
   } catch (error) {
@@ -764,9 +829,9 @@ const endInterview = async (req, res) => {
     ) {
       const timeTaken = existingInterview.startedAt
         ? Math.round(
-          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-          60000,
-        )
+            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+              60000,
+          )
         : null;
 
       return sendSuccessRes(res, 200, "Interview already completed", {
@@ -792,11 +857,12 @@ const endInterview = async (req, res) => {
 
     const timeTaken = existingInterview.startedAt
       ? Math.round(
-        (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-        60000,
-      )
+          (Date.now() - new Date(existingInterview.startedAt).getTime()) /
+            60000,
+        )
       : null;
 
+    //TODO:
     //Queue evaluating Answers
     await answerScoringQueue.add("generate-answers-score", {
       interviewId: existingInterview._id.toString(),
@@ -808,15 +874,13 @@ const endInterview = async (req, res) => {
 
     // Send completion email
     try {
-
       await emailQueue.add("send-interview-complete", {
         to: existingInterview.candidateEmail,
         candidateName: existingInterview.candidateName,
         jobTitle: existingInterview.jobId?.title || "the position",
         companyName: existingInterview.companyId?.name,
         timeTaken,
-      })
-
+      });
     } catch (emailError) {
       console.error(
         "[EndInterview] Email send failed (non-critical):",
@@ -1062,8 +1126,7 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
     }
 
     //Find if general Interview has been created for the user
-    const existingInterview = await Interview.findOne;
-    ({
+    const existingInterview = await Interview.findOne({
       candidateId,
       interviewType: "general",
       status: { $in: ["pending", "in_progress"] },
@@ -1097,8 +1160,7 @@ const createGeneralInterviewForCandidate = async (candidateId) => {
         to: existingCandidate.contactEmail,
         candidateName: existingUser.name,
         interviewUrl,
-      })
-
+      });
     } catch (emailError) {
       console.error(
         `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
@@ -1149,6 +1211,223 @@ const startGeneralInterview = async (req, res) => {
   }
 };
 
+// ─── POST /interview/code/run/:token ─────────────────────────────────────────
+const runCode = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { language, code, questionId } = req.body;
+
+    if (!language || !code || !questionId) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "language, code, and questionId are required",
+      );
+    }
+
+    const interview = await Interview.findOne({ token });
+    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
+
+    if (["completed", "analyzed"].includes(interview.status)) {
+      return sendErrorRes(
+        res,
+        410,
+        null,
+        "This interview has already been completed",
+      );
+    }
+
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
+    });
+    const question = session?.questions?.find(
+      (q) => q.questionId === questionId,
+    );
+
+    if (!question)
+      return sendErrorRes(res, 404, null, "Question not found in session");
+    if (!question.testCases?.length) {
+      return sendErrorRes(res, 400, null, "This question has no test cases");
+    }
+
+    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
+
+    const results = await Promise.all(
+      question.testCases.map((tc) => runTestCase(code, languageId, tc)),
+    );
+
+    return sendSuccessRes(res, 200, "Code executed", { results });
+  } catch (error) {
+    console.error("[runCode] Error:", error.message);
+    return sendErrorRes(res, 500, error, "Failed to run code");
+  }
+};
+
+// ─── POST /interview/code/submit/:token ──────────────────────────────────────
+const submitCode = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { language, code, questionId } = req.body;
+
+    if (!language || !code || !questionId) {
+      return sendErrorRes(
+        res,
+        400,
+        null,
+        "language, code, and questionId are required",
+      );
+    }
+
+    const interview = await Interview.findOne({ token })
+      .populate("jobId", "title description experienceLevel skills")
+      .populate("companyId", "name");
+
+    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
+
+    if (["completed", "analyzed"].includes(interview.status)) {
+      return sendErrorRes(
+        res,
+        410,
+        null,
+        "This interview has already been completed",
+      );
+    }
+
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
+    });
+    const question = session?.questions?.find(
+      (q) => q.questionId === questionId,
+    );
+
+    if (!question)
+      return sendErrorRes(res, 404, null, "Question not found in session");
+
+    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
+
+    const results = await Promise.all(
+      (question.testCases ?? []).map((tc) => runTestCase(code, languageId, tc)),
+    );
+
+    const passedCount = results.filter((r) => r.passed).length;
+    const total = results.length;
+
+    // Save submission to DB
+    await InterviewSession.updateOne(
+      { interviewId: interview._id, "questions.questionId": questionId },
+      {
+        $set: {
+          "questions.$.currentCandidateCode": code,
+          "questions.$.status": "submitted",
+          "questions.$.completedAt": new Date(),
+        },
+      },
+    );
+
+    // Build a summary for the AI to continue the conversation
+    const codeSummary = `Candidate submitted code for: ${question.questionText}
+Language: ${language}
+Test results: ${passedCount}/${total} passed
+Code:
+\`\`\`${language}
+${code}
+\`\`\``;
+
+    // Reuse the existing conversation handler logic
+    const existingConversation = await InterviewConversation.findOneAndUpdate(
+      { interviewId: interview._id.toString() },
+      {
+        $push: {
+          messages: { role: "candidate", content: codeSummary, type: "answer" },
+        },
+      },
+      { returnDocument: "after", upsert: true },
+    );
+
+    let candidateContext = interview.cachedContext?.candidateContext;
+    let interviewSettings = interview.cachedContext?.interviewSettings;
+
+    if (!candidateContext || !interviewSettings) {
+      const aiSettingsDoc = await AiSettings.findOne({
+        companyId: interview.companyId?._id || interview.companyId,
+      }).lean();
+      interviewSettings = getEffectiveInterviewSettings(
+        aiSettingsDoc?.interview,
+      );
+      candidateContext = {
+        skills: interview.jobId?.skills || [],
+        experienceLevel: interview.jobId?.experienceLevel || null,
+        workExperience: [],
+        education: [],
+      };
+    }
+
+    const convState = parseInterviewState(existingConversation.messages);
+    const mainQuestionsAsked =
+      convState.mainQuestionCount || interview.questionsAsked || 1;
+
+    const aiResponse = await generateInterviewerResponse({
+      interviewId: interview._id.toString(),
+      jobTitle: interview.jobId?.title || null,
+      jobDescription: interview.jobId?.description || null,
+      experienceLevel:
+        candidateContext.experienceLevel ||
+        interview.jobId?.experienceLevel ||
+        null,
+      skills: candidateContext.skills,
+      candidateName: interview.candidateName,
+      companyName: interview.companyId?.name || "Plavist",
+      messages: existingConversation.messages,
+      questionsAsked: mainQuestionsAsked,
+      settings: interviewSettings,
+      interviewType: interview.interviewType || "job_specific",
+      candidateContext,
+    });
+
+    if (aiResponse.action === "next_question") {
+      interview.questionsAsked = aiResponse.questionNumber;
+      await interview.save();
+    }
+
+    const messageType =
+      aiResponse.action === "followup"
+        ? "followup"
+        : aiResponse.action === "prompt_end"
+          ? "feedback"
+          : "question";
+
+    await InterviewConversation.findOneAndUpdate(
+      { interviewId: interview._id.toString() },
+      {
+        $push: {
+          messages: {
+            role: "ai",
+            content: aiResponse.content,
+            type: messageType,
+            decision: { action: aiResponse.action },
+          },
+        },
+      },
+    );
+
+    return sendSuccessRes(res, 200, "Code submitted", {
+      results,
+      passedCount,
+      total,
+      aiMessage: aiResponse.content,
+      action: aiResponse.action,
+      questionsAsked: interview.questionsAsked,
+      questionType: aiResponse.questionType || "verbal",
+      promptEnd: aiResponse.action === "prompt_end",
+      evaluation: aiResponse.evaluation || null,
+    });
+  } catch (error) {
+    console.error("[submitCode] Error:", error.message);
+    return sendErrorRes(res, 500, error, "Failed to submit code");
+  }
+};
+
 export {
   scheduleInterview,
   startSkillInterview,
@@ -1163,5 +1442,7 @@ export {
   getInterviewStatsAdmin,
   getInterviewById,
   uploadInterviewVideo,
-  createGeneralInterviewForCandidate
+  createGeneralInterviewForCandidate,
+  runCode,
+  submitCode,
 };

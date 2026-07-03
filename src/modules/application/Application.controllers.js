@@ -109,15 +109,13 @@ const applyToJob = async (req, res) => {
       $inc: { totalApplicants: 1 },
     });
 
-    // await aiResumeAnalysisQueue.add("analyze-resume", {
-    //   applicationId: newApplication._id,
-    //   resume: resumeRef,
-    //   jobId: existingJob._id,
-    // });
-
     await resumeAnalysisQueue.add(
       "analyze-resume",
-      { applicationId: newApplication._id, resume: resumeRef, jobId: existingJob._id },
+      {
+        applicationId: newApplication._id,
+        resume: resumeRef,
+        jobId: existingJob._id,
+      },
       { attempts: 3, backoff: { type: "exponential", delay: 30000 } },
     );
 
@@ -578,7 +576,11 @@ const retryResumeAnalysis = async (req, res) => {
 
     await resumeAnalysisQueue.add(
       "analyze-resume",
-      { applicationId: application._id, resume: application.resume, jobId: application.jobId },
+      {
+        applicationId: application._id,
+        resume: application.resume,
+        jobId: application.jobId,
+      },
       { attempts: 3, backoff: { type: "exponential", delay: 30000 } },
     );
 

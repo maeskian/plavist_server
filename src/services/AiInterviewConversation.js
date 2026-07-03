@@ -1,40 +1,24 @@
+// services/AiInterviewConversation.js
 import {
   geminiChatCompletion,
   JSON_ONLY_SYSTEM_INSTRUCTION,
   VERTEX_ANALYSIS_MODEL,
   VERTEX_FAST_MODEL,
-  convertTextToSpeech,
 } from "./vertexGemini.service.js";
-import {
-  INTERVIEW_LLM_SCORING,
-  INTERVIEW_POLISH_SPOKEN,
-} from "../config/vertexModels.config.js";
+import { INTERVIEW_LLM_SCORING } from "../config/vertexModels.config.js";
 import { safeJsonParse } from "../utils/safeJsonParse.utils.js";
-import { heuristicEvaluateAnswer } from "../utils/heuristicAnswerScore.utils.js";
-import {
-  parseInterviewState,
-  resolveInterviewAction,
-  isDuplicateQuestion,
-  extractAskedQuestionsForDedup,
-  extractMainQuestionTexts,
-} from "../utils/interviewState.utils.js";
-import {
-  getPromptEndMessage,
-  getSkipAcknowledgment,
-  getFallbackInterviewQuestion,
-} from "../config/interviewQuestionBank.js";
+import { parseInterviewState } from "../utils/interviewState.utils.js";
+import { getPromptEndMessage } from "../config/interviewQuestionBank.js";
 import {
   WORLD_CLASS_INTERVIEWER_SYSTEM,
   getInterviewDifficultyProfile,
   getQuestionFocusHint,
   formatCandidateContext,
 } from "../config/interviewPrompts.config.js";
+import InterviewSession from "../models/InterviewSession.js";
+import crypto from "crypto";
 
-/** Injected into spoken-line prompts so Gemini TTS can use markup tags */
-const SPOKEN_AUDIO_TAGS_INSTRUCTION = `The "content" string is read aloud by text-to-speech. Include 1–3 natural inline audio tags where helpful, e.g. [short pause], [enthusiasm], [curiosity], [interest], [slow]. Keep tags inside the spoken text only; JSON must stay valid.`;
-
-const MAX_QUESTION_REGENERATION_ATTEMPTS = 3;
-const DUPLICATE_QUESTION_THRESHOLD = 0.42;
+/* ==================== INTERNAL HELPERS ==================== */
 
 async function interviewGeminiChat(params) {
   return geminiChatCompletion({
@@ -45,25 +29,28 @@ async function interviewGeminiChat(params) {
 
 function sanitizeSpokenContent(text) {
   let content = String(text || "").trim();
-  const scorePatterns = [
-    /\b(relevance|depth|clarity|overall)\s*(score)?\s*[:=]?\s*\d+(\s*\/\s*10)?/gi,
-    /\bscored\s+\d+/gi,
-    /\byour\s+(last\s+)?answer\s+(scored|received|got)\b/gi,
-    /\bit\s+seems\s+like\s+you'?re\s+struggling\b/gi,
-    /\byou'?re\s+having\s+trouble\s+articulating\b/gi,
-    /\bunfortunately\b/gi,
+
+  const badPatterns = [
+    /\b(relevance|depth|clarity|overall)\s*(score)?\s*[:=]?\s*\d+/gi,
+    /\bscored?\s+\d+/gi,
+    /\byour\s+(last\s+)?answer\s+(scored|got|received)\b/gi,
+    /\b(unfortunately|struggling|trouble|weak)\b/gi,
   ];
-  for (const pattern of scorePatterns) {
+
+  for (const pattern of badPatterns) {
     content = content.replace(pattern, "").trim();
   }
-  return content.replace(/\s{2,}/g, " ").trim();
+  return content.replace(/\s{2,}/g, " ");
 }
 
 const interviewTypeLabel = (interviewType) => {
   if (interviewType === "general") return "general behavioral interview";
-  if (interviewType === "skill_based") return "skills and experience interview";
-  return "job-specific interview";
+  if (interviewType === "skill_based")
+    return "skills and experience assessment";
+  return "job-specific technical interview";
 };
+
+/* ==================== CONTEXT BUILDING ==================== */
 
 const buildInterviewContextBlock = ({
   interviewType,
@@ -82,74 +69,56 @@ const buildInterviewContextBlock = ({
 
   const jobBlock =
     interviewType === "job_specific"
-      ? `Job title: ${jobTitle || "Not specified"}
-Job description: ${jobDescription || "Not specified"}
-Required experience: ${experienceLevel || "Not specified"}
-Required skills: ${Array.isArray(skills) && skills.length ? skills.join(", ") : "Not specified"}`
+      ? `Job Title: ${jobTitle || "Not specified"}
+Job Description: ${jobDescription || "Not specified"}
+Required Experience: ${experienceLevel || "Not specified"}
+Required Skills: ${Array.isArray(skills) && skills.length ? skills.join(", ") : "Not specified"}`
       : "";
 
-  return `Interview type: ${interviewTypeLabel(interviewType)}
+  return `Interview Type: ${interviewTypeLabel(interviewType)}
 Company: ${companyName || "Plavist"}
-Difficulty profile: ${difficulty.label} (${difficulty.rigor})
+Difficulty: ${difficulty.label} (${difficulty.rigor})
 ${difficulty.description}
 
-Candidate profile:
+Candidate Profile:
 ${profileBlock}
-${jobBlock ? `\nRole context:\n${jobBlock}` : ""}`;
+
+${jobBlock ? `\nRole Context:\n${jobBlock}` : ""}`;
 };
 
-/**
- * Evaluate the candidate's last answer only (scores + brief note). No flow decisions here.
- */
+/* ==================== ANSWER SCORING ==================== */
+
 export const scoreCandidateAnswer = async ({
   lastQuestion,
   candidateAnswer,
   interviewType,
 }) => {
-  if (!INTERVIEW_LLM_SCORING) {
-    return heuristicEvaluateAnswer(candidateAnswer);
-  }
-  return evaluateCandidateAnswerWithLlm({
-    lastQuestion,
-    candidateAnswer,
-    interviewType,
-  });
-};
+  if (!INTERVIEW_LLM_SCORING) return null;
 
-const evaluateCandidateAnswerWithLlm = async ({
-  lastQuestion,
-  candidateAnswer,
-  interviewType,
-}) => {
-  const prompt = `You are scoring a spoken interview answer. Return ONLY JSON.
+  const prompt = `Score the following spoken interview answer. Return ONLY JSON.
 
-Interview type: ${interviewTypeLabel(interviewType)}
-Question asked: ${lastQuestion}
-Candidate answer: ${candidateAnswer}
+Question: ${lastQuestion}
+Answer: ${candidateAnswer}
 
-Score 0-10 for:
-- relevance: does it address the question?
-- depth: specific examples and detail (0 if gibberish/greeting only/profane with no substance)
-- clarity: understandable structure
-- overall: holistic quality
+Interview Type: ${interviewTypeLabel(interviewType)}
 
-If the answer is only a greeting, nonsense, or asks to skip, overall must be <= 3.
+Score each category from 0-10:
+- relevance, depth, clarity, overall
 
-JSON only:
-{"relevance":number,"depth":number,"clarity":number,"overall":number}`;
+If answer is very short, off-topic, or nonsense → overall <= 3.
+
+Return JSON only:
+{"relevance": number, "depth": number, "clarity": number, "overall": number}`;
 
   try {
     const response = await interviewGeminiChat({
       response_format: { type: "json_object" },
       messages: [
-        {
-          role: "system",
-          content: `${JSON_ONLY_SYSTEM_INSTRUCTION} Return four numeric fields: relevance, depth, clarity, overall.`,
-        },
+        { role: "system", content: JSON_ONLY_SYSTEM_INSTRUCTION },
         { role: "user", content: prompt },
       ],
-      temperature: 0.2,
-      max_tokens: 120,
+      temperature: 0.1,
+      max_tokens: 150,
     });
 
     const data = safeJsonParse(response.choices[0].message.content);
@@ -160,62 +129,147 @@ JSON only:
       overall: Math.min(10, Math.max(0, Number(data.overall) || 5)),
     };
   } catch (err) {
-    console.error("[evaluateCandidateAnswer]", err.message);
-    return heuristicEvaluateAnswer(candidateAnswer);
+    console.error("[scoreCandidateAnswer]", err.message);
+    return null;
   }
 };
 
-/**
- * Build follow-up question on current topic only.
- */
-const buildFollowUpQuestion = async ({
-  currentQuestion,
-  candidateAnswer,
-  candidateName,
-  behaviour,
-  followUpNumber,
+/* ==================== SESSION GENERATION ==================== */
+
+export const generateInterviewSession = async ({
+  interviewId,
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills = [],
+  candidateContext = {},
+  companyName,
+  settings,
+  interviewType = "job_specific",
 }) => {
-  const prompt = `You are an elite interviewer. The candidate gave a weak or incomplete answer.
+  const maxQuestions = settings?.maxQuestions || 5;
+  const codingCount = interviewType === "general" ? 0 : 0;
 
-Current question: ${currentQuestion}
-Their answer: ${candidateAnswer}
-Follow-up number: ${followUpNumber} (max 1 — be concise)
+  const verbalCount = maxQuestions - codingCount;
 
-Write ONE short clarifying follow-up question on the SAME topic.
-- Do NOT repeat the exact same wording as the current question.
-- Do NOT ask about a different topic.
-- Be encouraging, not judgmental.
-- End with "?"
-- ${SPOKEN_AUDIO_TAGS_INSTRUCTION}
+  const contextBlock = buildInterviewContextBlock({
+    interviewType,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
+    skills,
+    candidateContext,
+    companyName,
+  });
 
-Return ONLY JSON: {"content":"..."}`;
+  const seed = crypto.randomBytes(8).toString("hex");
 
-  try {
-    const response = await interviewGeminiChat({
+  // ==================== VERBAL QUESTIONS ====================
+  const verbalPrompt = `${WORLD_CLASS_INTERVIEWER_SYSTEM}
+${JSON_ONLY_SYSTEM_INSTRUCTION}
+
+Generate ${verbalCount} high-quality, unique verbal interview questions.
+
+Return ONLY JSON:
+{
+  "questions": [
+    {
+      "questionNumber": 1,
+      "focus": "string",
+      "questionText": "spoken natural question ending with ?"
+    }
+  ]
+}`;
+
+  const verbalResponse = await interviewGeminiChat({
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: verbalPrompt },
+      { role: "user", content: `${contextBlock}\nSeed: ${seed}` },
+    ],
+    temperature: 0.9,
+    max_tokens: 1600,
+  });
+
+  const verbalData = safeJsonParse(verbalResponse.choices[0].message.content);
+  const rawVerbal = verbalData.questions || [];
+
+  const verbalQuestions = rawVerbal.map((q, i) => ({
+    questionId: `q-${i + 1}-${crypto.randomBytes(4).toString("hex")}`,
+    type: "verbal",
+    questionText: q.questionText || q.question || "",
+    focus: q.focus || "",
+    status: "pending",
+    startedAt: null,
+    completedAt: null,
+    evaluation: null,
+  }));
+
+  // ==================== CODING QUESTIONS ====================
+  let codingQuestions = [];
+  if (codingCount > 0) {
+    const codingPrompt = `${JSON_ONLY_SYSTEM_INSTRUCTION}
+Generate ${codingCount} real coding problem(s) in raw ${skills.includes("python") ? "Python" : "JavaScript"}.
+
+Rules:
+- Pure algorithmic / data structure problem
+- NO framework-specific code (no React, no Express, etc.)
+- Clear problem statement + constraints
+- 2-3 strong test cases
+- Include starter code
+
+Return valid JSON only.`;
+
+    const codingResponse = await interviewGeminiChat({
       response_format: { type: "json_object" },
       messages: [
-        {
-          role: "system",
-          content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION} One follow-up question. ${SPOKEN_AUDIO_TAGS_INSTRUCTION}`,
-        },
-        { role: "user", content: prompt },
+        { role: "system", content: codingPrompt },
+        { role: "user", content: contextBlock },
       ],
-      temperature: 0.5,
-      max_tokens: 150,
+      temperature: 0.75,
+      max_tokens: 2200,
     });
-    const data = safeJsonParse(response.choices[0].message.content);
-    let content = sanitizeSpokenContent(data.content || "");
-    if (!content.includes("?")) {
-      content =
-        "Could you share a bit more detail or a specific example related to that?";
-    }
-    return content;
-  } catch {
-    return "Could you add a specific example to help me understand your approach better?";
+
+    const codingData = safeJsonParse(codingResponse.choices[0].message.content);
+    const rawCoding = codingData.questions || [];
+
+    codingQuestions = rawCoding.map((q, i) => ({
+      questionId: `cq-${i + 1}-${crypto.randomBytes(4).toString("hex")}`,
+      type: "code-solving",
+      questionText: q.questionText || "Now I have a coding challenge for you.",
+      problemStatement: q.problemStatement || "",
+      language: q.language || "javascript",
+      initialCode: q.initialCode || "",
+      testCases: q.testCases || [],
+      status: "pending",
+      startedAt: null,
+      completedAt: null,
+      evaluation: null,
+    }));
   }
+
+  const questions = [...verbalQuestions, ...codingQuestions];
+
+  const session = await InterviewSession.findOneAndUpdate(
+    { interviewId },
+    {
+      interviewId,
+      questions,
+      currentQuestionId: questions[0]?.questionId,
+    },
+    { upsert: true, new: true },
+  );
+
+  console.log(
+    `[InterviewSession] Generated ${questions.length} questions for ${interviewId}`,
+  );
+  return session;
 };
 
+/* ==================== GREETING ==================== */
+
 export const generateInterviewGreeting = async ({
+  interviewId,
   jobTitle,
   jobDescription,
   experienceLevel,
@@ -226,129 +280,58 @@ export const generateInterviewGreeting = async ({
   skills = [],
   candidateContext = {},
 }) => {
-  const maxQuestions = settings?.maxQuestions || 5;
-  const behaviour = settings?.behaviour || "professional and encouraging";
-  const typeLabel = interviewTypeLabel(interviewType);
+  let session = await InterviewSession.findOne({ interviewId });
 
-  let firstQuestion;
-  try {
-    firstQuestion = await generateUniqueMainQuestion({
-      interviewType,
-      questionNumber: 1,
-      maxQuestions,
+  if (!session) {
+    session = await generateInterviewSession({
+      interviewId,
       jobTitle,
       jobDescription,
       experienceLevel,
       skills,
-      candidateName,
+      candidateContext,
       companyName,
-      candidateContext: {
-        ...candidateContext,
-        skills: skills.length ? skills : candidateContext.skills,
-      },
-      previousQuestions: [],
-      dedupePool: [],
+      settings,
+      interviewType,
     });
-  } catch (err) {
-    console.warn(
-      "[generateInterviewGreeting] question gen failed:",
-      err.message,
-    );
-    firstQuestion = getFallbackInterviewQuestion(1);
   }
 
-  const draft = `Hello ${candidateName?.split(" ")[0] || "there"}, I'm your AI interviewer from ${companyName || "Plavist"}. This is a ${typeLabel} with about ${maxQuestions} questions. Let's begin. ${firstQuestion}`;
+  const firstQuestion = session.questions[0];
+  if (!firstQuestion) throw new Error("No questions generated");
 
-  let content = sanitizeSpokenContent(draft);
+  // Mark first question active
+  await InterviewSession.updateOne(
+    { interviewId, "questions.questionId": firstQuestion.questionId },
+    {
+      $set: {
+        "questions.$.status": "active",
+        "questions.$.startedAt": new Date(),
+        currentQuestionId: firstQuestion.questionId,
+      },
+    },
+  );
+
+  const firstName = candidateName?.split(" ")[0] || "there";
+  const content = sanitizeSpokenContent(
+    `Hello ${firstName}, I'm your AI interviewer from ${companyName}. ` +
+      `This is a ${interviewTypeLabel(interviewType)} with ${settings?.maxQuestions || 5} questions. ` +
+      `Let's begin. ${firstQuestion.questionText}`,
+  );
 
   return {
-    content: content.includes("?") ? content : `${content} ${firstQuestion}`,
+    content,
     questionNumber: 1,
-    totalPlanned: maxQuestions,
+    totalPlanned: settings?.maxQuestions || 5,
+    currentQuestionId: firstQuestion.questionId,
     difficulty: getInterviewDifficultyProfile(interviewType, experienceLevel)
       .rigor,
   };
 };
 
-export const generateConversationAnalysis = async ({
-  candidateName,
-  jobTitle,
-  experienceLevel,
-  messages,
-  settings,
-}) => {
-  const customPrompt = settings?.customPrompt || "";
+/* ==================== MAIN RESPONSE LOGIC ==================== */
 
-  const transcript = messages
-    .map((m) => {
-      const label = m.role === "ai" ? "Interviewer" : "Candidate";
-      let line = `${label}: ${m.content}`;
-      if (m.evaluation) {
-        line += `\n  [Evaluation: relevance=${m.evaluation.relevance}, depth=${m.evaluation.depth}, clarity=${m.evaluation.clarity}, overall=${m.evaluation.overall}]`;
-      }
-      return line;
-    })
-    .join("\n\n");
-
-  const prompt = `You are an expert HR analyst conducting a final evaluation of an AI interview.
-${customPrompt ? `Additional instructions from the hiring team: ${customPrompt}` : ""}
-
-Candidate: ${candidateName}
-Job Title: ${jobTitle || "General Interview"}
-Experience Level Required: ${experienceLevel || "Not specified"}
-
-FULL INTERVIEW TRANSCRIPT:
-${transcript}
-
-Analyze the complete interview and provide a structured evaluation.
-
-SCORING (0-100):
-- overallScore, communicationScore, technicalScore, matchScore
-
-RECOMMENDATION:
-- "strong_yes": score > 85
-- "yes": score 70-85
-- "neutral": score 50-69
-- "no": score 30-49
-- "strong_no": score < 30
-
-Return ONLY valid JSON:
-{
-  "overallScore": number,
-  "communicationScore": number,
-  "technicalScore": number,
-  "matchScore": number,
-  "summary": "string (2-3 paragraph evaluation)",
-  "strengths": ["string"],
-  "weaknesses": ["string"],
-  "greenFlags": ["string"],
-  "redFlags": ["string"],
-  "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no"
-}`;
-
-  const response = await interviewGeminiChat({
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are a JSON-only API. Return ONLY valid JSON. No markdown, no code fences.",
-      },
-      { role: "user", content: prompt },
-    ],
-    temperature: 0.3,
-    max_tokens: 4096,
-    model: VERTEX_ANALYSIS_MODEL,
-  });
-
-  return safeJsonParse(response.choices[0].message.content);
-};
-
-/**
- * NEW MAIN FUNCTION - Single LLM call version
- * This replaces generateNextInterviewMessage + all the old helper functions
- */
 export const generateInterviewerResponse = async ({
+  interviewId,
   jobTitle,
   jobDescription,
   experienceLevel,
@@ -362,110 +345,180 @@ export const generateInterviewerResponse = async ({
   candidateContext = {},
 }) => {
   const maxQuestions = settings?.maxQuestions || 5;
-  const behaviour = settings?.behaviour || "professional and encouraging";
   const followUpEnabled = settings?.followUpEnabled !== false;
   const maxFollowUps = settings?.maxFollowUps ?? 1;
 
-  // Step 1: Parse conversation state locally (fast, no LLM)
   const state = parseInterviewState(messages);
-  const mainQuestionsAsked = state.mainQuestionCount || questionsAsked || 1;
+  const mainQuestionsAsked = questionsAsked || state.mainQuestionCount || 1;
 
-  // Step 2: Build compact context (we keep this helper)
-  const contextBlock = buildInterviewContextBlock({
-    interviewType,
-    jobTitle,
-    jobDescription,
-    experienceLevel,
-    skills,
-    candidateContext,
-    companyName,
-  });
+  const session = await InterviewSession.findOne({ interviewId });
 
-  // Step 3: Create ONE powerful system prompt + user prompt
-  const systemPrompt = `${WORLD_CLASS_INTERVIEWER_SYSTEM}
-
-You are a world-class, warm, and professional AI interviewer. 
-Speak naturally like Claude or Grok - friendly but focused, encouraging but honest.
-Never mention scores, never say the candidate is struggling.
-Keep responses concise (max 2-3 sentences).
-
-Rules for this interview:
-- Interview type: ${interviewTypeLabel(interviewType)}
-- Total main questions: ${maxQuestions}
-- Current main question count: ${mainQuestionsAsked}
-- Tone: ${behaviour}
-- Follow-ups are allowed only if answer is incomplete/weak (max ${maxFollowUps} per question)
-
-Output MUST be valid JSON with this exact structure:
-{
-  "action": "next_question" | "followup" | "prompt_end",
-  "content": "spoken text to say to candidate (natural, ends with ? if question)",
-  "questionNumber": number,
-  "decisionReason": "short internal reason"
-}`;
-
-  const userPrompt = `${contextBlock}
-
-Current conversation state:
-- Last main question: ${state.lastMainQuestionText || "None"}
-- Candidate's last answer: ${state.lastCandidateText || "None"}
-- Wants to skip: ${state.wantsSkip ? "Yes" : "No"}
-- Follow-ups on current question: ${state.followUpsOnCurrent}
-
-Decide and respond naturally.`;
-
-  // Step 4: Make SINGLE LLM call
-  try {
-    const response = await interviewGeminiChat({
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      temperature: 0.6, // Good balance for natural + consistent
-      max_tokens: 450,
-      stream: false,
-    });
-
-    const data = safeJsonParse(response.choices[0].message.content);
-
-    let content = data.content ? sanitizeSpokenContent(data.content) : "";
-
-    // Safety fallbacks
-    if (!content) {
-      content = state.wantsSkip
-        ? `No problem. Let's move to the next question.`
-        : `Thank you for sharing. `;
-    }
-
-    const action = data.action || "next_question";
-    const questionNumber = data.questionNumber || mainQuestionsAsked + 1;
-
-    // Final cleanup
-    if (action === "prompt_end") {
-      content = getPromptEndMessage(candidateName);
-    } else if (!content.includes("?") && action !== "prompt_end") {
-      content += " Could you tell me more?";
-    }
-
+  // 1. Repeat request
+  if (state.wantsRepeat) {
+    const currentQ = session?.questions[mainQuestionsAsked - 1];
     return {
-      content: content.trim(),
-      action,
-      questionNumber,
-      decisionReason: data.decisionReason || "Natural progression",
-    };
-  } catch (err) {
-    console.error("[generateInterviewerResponse] LLM failed:", err.message);
-
-    // Strong fallback
-    const fallbackContent = `Thank you. Let's continue. Can you tell me about a time you faced a challenging situation in a project?`;
-
-    return {
-      content: fallbackContent,
-      action:
-        mainQuestionsAsked >= maxQuestions - 1 ? "prompt_end" : "next_question",
-      questionNumber: mainQuestionsAsked + 1,
-      decisionReason: "Fallback due to error",
+      content: `Sure. ${currentQ?.questionText || state.lastMainQuestionText}`,
+      action: "repeat",
+      questionNumber: mainQuestionsAsked,
     };
   }
+
+  // 2. Interview complete
+  if (mainQuestionsAsked >= maxQuestions) {
+    return {
+      content: getPromptEndMessage(candidateName),
+      action: "prompt_end",
+      questionNumber: mainQuestionsAsked,
+    };
+  }
+
+  // 3. Skip
+  if (state.wantsSkip) {
+    const nextQ = session?.questions[mainQuestionsAsked];
+    if (!nextQ)
+      return {
+        content: getPromptEndMessage(candidateName),
+        action: "prompt_end",
+      };
+
+    await markQuestionActive(interviewId, nextQ.questionId);
+    return buildNextQuestionResponse(
+      nextQ,
+      mainQuestionsAsked,
+      "candidate_skip",
+    );
+  }
+
+  // 4. Follow-up on weak answer
+  if (
+    followUpEnabled &&
+    state.followUpsOnCurrent < maxFollowUps &&
+    state.isLowEffort
+  ) {
+    const followUpContent = await generateFollowUp({
+      currentQuestion: state.lastMainQuestionText,
+      candidateAnswer: state.lastCandidateText,
+    });
+    return {
+      content: followUpContent,
+      action: "followup",
+      questionNumber: mainQuestionsAsked,
+    };
+  }
+
+  // 5. Next question
+  const nextQ = session?.questions[mainQuestionsAsked];
+  if (!nextQ) {
+    return {
+      content: getPromptEndMessage(candidateName),
+      action: "prompt_end",
+    };
+  }
+
+  await markQuestionActive(interviewId, nextQ.questionId);
+  return buildNextQuestionResponse(
+    nextQ,
+    mainQuestionsAsked,
+    "answer_accepted_next_question",
+  );
+};
+
+/* ==================== HELPERS ==================== */
+
+function buildNextQuestionResponse(nextQ, currentCount, reason) {
+  const ack = ["Got it.", "Thank you.", "Understood.", "Good."][
+    Math.floor(Math.random() * 4)
+  ];
+
+  if (nextQ.type === "code-solving") {
+    return {
+      content: `${ack} ${nextQ.questionText}`,
+      action: "next_question",
+      questionNumber: currentCount + 1,
+      questionType: "code-solving",
+      codingQuestion: {
+        problemStatement: nextQ.problemStatement,
+        language: nextQ.language,
+        initialCode: nextQ.initialCode,
+        testCases: nextQ.testCases,
+      },
+    };
+  }
+
+  return {
+    content: `${ack} ${nextQ.questionText}`,
+    action: "next_question",
+    questionNumber: currentCount + 1,
+    questionType: "verbal",
+  };
+}
+
+async function markQuestionActive(interviewId, questionId) {
+  await InterviewSession.updateOne(
+    { interviewId, "questions.questionId": questionId },
+    {
+      $set: {
+        "questions.$.status": "active",
+        "questions.$.startedAt": new Date(),
+        currentQuestionId: questionId,
+      },
+    },
+  );
+}
+
+async function generateFollowUp({ currentQuestion, candidateAnswer }) {
+  const prompt = `Generate ONE short, encouraging follow-up question.
+
+Original Question: ${currentQuestion}
+Candidate Answer: ${candidateAnswer}
+
+Return JSON: {"content": "string"}`;
+
+  try {
+    const res = await interviewGeminiChat({
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.7,
+    });
+    const data = safeJsonParse(res.choices[0].message.content);
+    return data.content || "Could you elaborate with a specific example?";
+  } catch {
+    return "Could you give me a concrete example from your experience?";
+  }
+}
+
+/* ==================== FINAL ANALYSIS ==================== */
+
+export const generateConversationAnalysis = async ({
+  candidateName,
+  jobTitle,
+  experienceLevel,
+  messages,
+  settings,
+}) => {
+  const transcript = messages
+    .map(
+      (m) => `${m.role === "ai" ? "Interviewer" : "Candidate"}: ${m.content}`,
+    )
+    .join("\n\n");
+
+  const prompt = `You are an expert career mentor. Analyze this interview:
+
+Candidate: ${candidateName}
+Role: ${jobTitle || "General Interview"}
+
+TRANSCRIPT:
+${transcript}
+
+Return detailed mentor-style feedback in valid JSON only.`;
+
+  const response = await interviewGeminiChat({
+    response_format: { type: "json_object" },
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0.3,
+    max_tokens: 4096,
+    model: VERTEX_ANALYSIS_MODEL,
+  });
+
+  return safeJsonParse(response.choices[0].message.content);
 };

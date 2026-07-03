@@ -5,7 +5,6 @@ import { requireTalentPoolReady } from "../../middlewares/candidateGates.middlew
 import { requireActiveJobSlot } from "../../middlewares/subscription.middleware.js";
 import {
   createJob,
-  generateJobDraftWithAI,
   createJobWithAI,
   getMyJobs,
   getJobs,
@@ -51,13 +50,6 @@ router.get("/me", verifyToken, verifyRole("admin"), getMyJobs);
 router.get("/:id", getJobById);
 
 router.post("/create", verifyToken, verifyRole("admin"), createJob);
-
-router.post(
-  "/generate/ai",
-  verifyToken,
-  verifyRole("admin"),
-  generateJobDraftWithAI,
-);
 
 router.post("/create/ai", verifyToken, verifyRole("admin"), createJobWithAI);
 

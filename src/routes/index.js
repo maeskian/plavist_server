@@ -1,5 +1,4 @@
 import express from "express";
-import { logUserActivity } from "../middlewares/activityTracking.middleware.js";
 import authRoutes from "../modules/auth/Auth.routes.js";
 import userRoutes from "../modules/users/User.routes.js";
 import interviewRoutes from "../modules/interview/Interview.routes.js";
@@ -16,8 +15,6 @@ import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
 import feedbackRoutes from "../modules/feedback/Feedback.routes.js";
 
 const router = express.Router();
-
-router.use(logUserActivity);
 
 router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
