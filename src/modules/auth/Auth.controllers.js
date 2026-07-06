@@ -28,7 +28,7 @@ const sendOtpEmail = async (email, otp, name = "") => {
 //Controller for user registration
 const register = async (req, res) => {
   try {
-    const { name, email, password, role = "candiate" } = req.body;
+    const { name, email, password, role = "candidate" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
         res,

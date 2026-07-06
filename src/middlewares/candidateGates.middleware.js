@@ -1,31 +1,36 @@
 import Candidate from "../models/Candidate.js";
 import { sendErrorRes } from "../utils/sendResponse.utils.js";
-import { isRetryCooldownActive } from "../utils/candidateProfileStatus.utils.js";
+import { PROFILE_READY_PERCENT } from "../utils/profileCompletion.utils.js";
 
-export const requireTalentPoolReady = async (req, res, next) => {
+/**
+ * Gate for job browse/apply: candidate profile must be >= 90% complete.
+ * Non-candidates (recruiters, public) pass through untouched.
+ */
+export const requireProfileReady = async (req, res, next) => {
   try {
     if (!req.user || req.user.role !== "candidate") {
       return next();
     }
 
     const candidate = await Candidate.findOne({ userId: req.user.id }).select(
-      "profileStatus talentPoolEligible",
+      "profileStatus profileCompletionPercent",
     );
 
     if (!candidate) {
       return sendErrorRes(res, 403, null, "Candidate profile not found");
     }
 
-    // Gate-keeping: only talent-pool candidates may browse jobs or apply
-    if (
-      candidate.profileStatus !== "TALENT_POOL_READY" &&
-      !candidate.talentPoolEligible
-    ) {
+    const percent = candidate.profileCompletionPercent ?? 0;
+    const ready =
+      candidate.profileStatus === "PROFILE_READY" ||
+      percent >= PROFILE_READY_PERCENT;
+
+    if (!ready) {
       return sendErrorRes(
         res,
         403,
         null,
-        "Complete your onboarding interviews to access jobs. You must reach talent pool status first.",
+        `Complete your profile to at least ${PROFILE_READY_PERCENT}% to access jobs. Current: ${percent}%.`,
       );
     }
 
@@ -48,7 +53,7 @@ export const requireProfileComplete = async (req, res, next) => {
         res,
         403,
         null,
-        "Complete your profile (resume, education, skills, experience) before starting interviews.",
+        "Complete your profile (resume, education, skills, experience) before continuing.",
       );
     }
 
@@ -56,39 +61,5 @@ export const requireProfileComplete = async (req, res, next) => {
     next();
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to verify profile");
-  }
-};
-
-export const requireGeneralPassed = async (req, res, next) => {
-  try {
-    const candidate = await Candidate.findOne({ userId: req.user.id });
-    if (!candidate) {
-      return sendErrorRes(res, 403, null, "Candidate profile not found");
-    }
-
-    if (candidate.generalInterview?.status !== "passed") {
-      if (
-        candidate.generalInterview?.status === "failed" &&
-        isRetryCooldownActive(candidate.generalInterview?.retryAvailableAt)
-      ) {
-        return sendErrorRes(
-          res,
-          403,
-          null,
-          "General interview retry is available after the 1-week preparation window.",
-        );
-      }
-      return sendErrorRes(
-        res,
-        403,
-        null,
-        "Pass the general interview before starting the skill interview.",
-      );
-    }
-
-    req.candidate = candidate;
-    next();
-  } catch (error) {
-    return sendErrorRes(res, 500, error, "Failed to verify general interview");
   }
 };

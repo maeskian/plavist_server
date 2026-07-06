@@ -36,13 +36,16 @@ const applyToJob = async (req, res) => {
       return sendErrorRes(res, 403, null, "Candidate profile not found");
     }
 
-    // Gate-keeping: talent pool is the only state allowed to apply
-    if (candidate.profileStatus !== "TALENT_POOL_READY") {
+    // Gate-keeping: profile must be at least 90% complete to apply
+    if (
+      (candidate.profileCompletionPercent ?? 0) < 90 &&
+      candidate.profileStatus !== "PROFILE_READY"
+    ) {
       return sendErrorRes(
         res,
         403,
         null,
-        "Complete onboarding (profile + general + skill interviews) before applying.",
+        "Complete your profile to at least 90% before applying.",
       );
     }
 

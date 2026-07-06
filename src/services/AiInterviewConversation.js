@@ -8,7 +8,10 @@ import {
 import { INTERVIEW_LLM_SCORING } from "../config/vertexModels.config.js";
 import { safeJsonParse } from "../utils/safeJsonParse.utils.js";
 import { parseInterviewState } from "../utils/interviewState.utils.js";
-import { getPromptEndMessage } from "../config/interviewQuestionBank.js";
+import {
+  getFallbackInterviewQuestion,
+  getPromptEndMessage,
+} from "../config/interviewQuestionBank.js";
 import {
   WORLD_CLASS_INTERVIEWER_SYSTEM,
   getInterviewDifficultyProfile,
@@ -41,6 +44,30 @@ function sanitizeSpokenContent(text) {
     content = content.replace(pattern, "").trim();
   }
   return content.replace(/\s{2,}/g, " ");
+}
+
+function buildVerbalQuestion(questionText, index) {
+  return {
+    questionId: `q-${index + 1}-${crypto.randomBytes(4).toString("hex")}`,
+    type: "verbal",
+    questionText,
+    focus: "",
+    status: "pending",
+    startedAt: null,
+    completedAt: null,
+    evaluation: null,
+  };
+}
+
+function ensureVerbalQuestionCount(questions, count) {
+  const withText = questions.filter((q) => q.questionText?.trim());
+  const result = [...withText];
+  while (result.length < count) {
+    result.push(
+      buildVerbalQuestion(getFallbackInterviewQuestion(result.length + 1), result.length),
+    );
+  }
+  return result;
 }
 
 const interviewTypeLabel = (interviewType) => {
@@ -181,29 +208,30 @@ Return ONLY JSON:
   ]
 }`;
 
-  const verbalResponse = await interviewGeminiChat({
-    response_format: { type: "json_object" },
-    messages: [
-      { role: "system", content: verbalPrompt },
-      { role: "user", content: `${contextBlock}\nSeed: ${seed}` },
-    ],
-    temperature: 0.9,
-    max_tokens: 1600,
-  });
+  let rawVerbal = [];
+  try {
+    const verbalResponse = await interviewGeminiChat({
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: verbalPrompt },
+        { role: "user", content: `${contextBlock}\nSeed: ${seed}` },
+      ],
+      temperature: 0.9,
+      max_tokens: 1600,
+    });
 
-  const verbalData = safeJsonParse(verbalResponse.choices[0].message.content);
-  const rawVerbal = verbalData.questions || [];
+    const verbalData = safeJsonParse(verbalResponse.choices[0].message.content);
+    rawVerbal = verbalData.questions || [];
+  } catch (err) {
+    console.error("[generateInterviewSession] Verbal question generation failed:", err.message);
+  }
 
-  const verbalQuestions = rawVerbal.map((q, i) => ({
-    questionId: `q-${i + 1}-${crypto.randomBytes(4).toString("hex")}`,
-    type: "verbal",
-    questionText: q.questionText || q.question || "",
-    focus: q.focus || "",
-    status: "pending",
-    startedAt: null,
-    completedAt: null,
-    evaluation: null,
-  }));
+  const verbalQuestions = ensureVerbalQuestionCount(
+    rawVerbal.map((q, i) =>
+      buildVerbalQuestion(q.questionText || q.question || "", i),
+    ),
+    verbalCount,
+  );
 
   // ==================== CODING QUESTIONS ====================
   let codingQuestions = [];
@@ -266,7 +294,60 @@ Return valid JSON only.`;
   return session;
 };
 
-/* ==================== GREETING ==================== */
+/**
+ * Generate the opening question for an interview (question #1).
+ * Uses the job/candidate context so the first question feels tailored,
+ * falls back to the static question bank if the LLM call fails.
+ */
+const generateOpeningQuestion = async ({
+  interviewType,
+  jobTitle,
+  jobDescription,
+  experienceLevel,
+  skills,
+  candidateContext,
+  companyName,
+}) => {
+  const contextBlock = buildInterviewContextBlock({
+    interviewType,
+    jobTitle,
+    jobDescription,
+    experienceLevel,
+    skills,
+    candidateContext,
+    companyName,
+  });
+
+  const prompt = `${contextBlock}
+
+Write the FIRST main question of this interview.
+- One question only, spoken aloud to the candidate.
+- Warm but professional, tailored to the role/skills above.
+- Open-ended (invites a story or walkthrough, not yes/no).
+- End with "?"
+
+Return ONLY JSON: {"content":"..."}`;
+
+  const response = await interviewGeminiChat({
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: `${WORLD_CLASS_INTERVIEWER_SYSTEM}\n${JSON_ONLY_SYSTEM_INSTRUCTION} One opening interview question.`,
+      },
+      { role: "user", content: prompt },
+    ],
+    temperature: 0.7,
+    max_tokens: 150,
+  });
+
+  const data = safeJsonParse(response.choices[0].message.content);
+  const content = sanitizeSpokenContent(data.content || "");
+  if (!content || !content.includes("?")) {
+    throw new Error("EMPTY_OPENING_QUESTION");
+  }
+  return content;
+};
 
 export const generateInterviewGreeting = async ({
   interviewId,
@@ -282,7 +363,7 @@ export const generateInterviewGreeting = async ({
 }) => {
   let session = await InterviewSession.findOne({ interviewId });
 
-  if (!session) {
+  if (!session?.questions?.length) {
     session = await generateInterviewSession({
       interviewId,
       jobTitle,
@@ -298,6 +379,37 @@ export const generateInterviewGreeting = async ({
 
   const firstQuestion = session.questions[0];
   if (!firstQuestion) throw new Error("No questions generated");
+
+  let openingQuestionText = firstQuestion.questionText;
+  try {
+    openingQuestionText = await generateOpeningQuestion({
+      interviewType,
+      jobTitle,
+      jobDescription,
+      experienceLevel,
+      skills,
+      companyName,
+      candidateContext: {
+        ...candidateContext,
+        skills: skills.length ? skills : candidateContext.skills,
+      },
+    });
+  } catch (err) {
+    console.warn(
+      "[generateInterviewGreeting] Opening question fallback:",
+      err.message,
+    );
+    if (!openingQuestionText?.trim()) {
+      openingQuestionText = getFallbackInterviewQuestion(1);
+    }
+  }
+
+  if (openingQuestionText !== firstQuestion.questionText) {
+    await InterviewSession.updateOne(
+      { interviewId, "questions.questionId": firstQuestion.questionId },
+      { $set: { "questions.$.questionText": openingQuestionText } },
+    );
+  }
 
   // Mark first question active
   await InterviewSession.updateOne(
@@ -315,7 +427,7 @@ export const generateInterviewGreeting = async ({
   const content = sanitizeSpokenContent(
     `Hello ${firstName}, I'm your AI interviewer from ${companyName}. ` +
       `This is a ${interviewTypeLabel(interviewType)} with ${settings?.maxQuestions || 5} questions. ` +
-      `Let's begin. ${firstQuestion.questionText}`,
+      `Let's begin. ${openingQuestionText}`,
   );
 
   return {

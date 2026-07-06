@@ -23,8 +23,7 @@ export const notifyMatchingCandidates = async (jobId) => {
     if (!jobSkills.length) return { notified: 0 };
 
     const candidates = await Candidate.find({
-      profileStatus: "TALENT_POOL_READY",
-      talentPoolEligible: true,
+      profileStatus: "PROFILE_READY",
     }).select("contactEmail userId skills");
 
     const matching = candidates.filter((c) => {

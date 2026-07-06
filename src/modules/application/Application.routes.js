@@ -4,7 +4,7 @@ import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import upload, {
   s3UploadMiddleware,
 } from "../../middlewares/upload.middleware.js";
-import { requireTalentPoolReady } from "../../middlewares/candidateGates.middleware.js";
+import { requireProfileReady } from "../../middlewares/candidateGates.middleware.js";
 import {
   trackApplicationView,
   requireAiJobInterviews,
@@ -32,7 +32,7 @@ router.post(
   "/apply",
   verifyToken,
   verifyRole("candidate"),
-  requireTalentPoolReady,
+  requireProfileReady,
   upload.single("resume"),
   s3UploadMiddleware("applications"),
   applyToJob,
@@ -42,7 +42,6 @@ router.get(
   "/me",
   verifyToken,
   verifyRole("candidate"),
-  requireTalentPoolReady,
   getMyApplications,
 );
 

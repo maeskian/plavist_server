@@ -43,11 +43,17 @@ const candidateSchema = new Schema(
     contactPhone: { type: String, default: "" },
     contactEmail: { type: String, default: "" },
 
+    // PROFILE_READY (>= 90% completion) unlocks job browse + apply.
+    // Legacy values PROFILE_COMPLETE / TALENT_POOL_READY are migrated by
+    // scripts/migrateProfileReady.js — run it after deploying.
     profileStatus: {
       type: String,
-      enum: ["PROFILE_INCOMPLETE", "PROFILE_COMPLETE", "TALENT_POOL_READY"],
+      enum: ["PROFILE_INCOMPLETE", "PROFILE_READY"],
       default: "PROFILE_INCOMPLETE",
     },
+
+    // Profile-only completion percent (0–100), see utils/profileCompletion.utils.js
+    profileCompletionPercent: { type: Number, default: 0, min: 0, max: 100 },
 
     skills: { type: [String], default: [] },
     experienceLevel: {
@@ -85,6 +91,10 @@ const candidateSchema = new Schema(
     applications: [{ type: Schema.Types.ObjectId, ref: "Application" }],
 
     isActive: { type: Boolean, default: true },
+
+    // ─── LEGACY (deprecated) ─────────────────────────────────────────────
+    // General/skill platform interviews were removed — kept read-only for
+    // historical data. Do NOT write to these fields anymore.
     hasTakenGeneralInterview: { type: Boolean, default: false },
 
     generalInterview: {

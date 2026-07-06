@@ -6,10 +6,7 @@ import UserActivity from "../models/UserActivity.js";
 const STAGES = [
   "registered",
   "email_verified",
-  "profile_complete",
-  "general_interview",
-  "skill_interview",
-  "talent_pool",
+  "profile_ready",
   "applied_to_job",
   "job_interview_done",
 ];
@@ -28,32 +25,12 @@ export const computeUserJourney = async (user) => {
   const candidate = await Candidate.findOne({ userId: user._id });
 
   if (candidate) {
-    if (
-      candidate.profileStatus === "PROFILE_COMPLETE" ||
-      candidate.profileStatus === "TALENT_POOL_READY"
-    ) {
-      completedStages.push("profile_complete");
-      currentStage = "profile_complete";
-    }
-
-    const completed = candidate.completedInterviews || [];
-    const hasGeneral = completed.some((i) => i.interviewType === "general");
-    const hasSkill = completed.some(
-      (i) =>
-        i.interviewType === "skill" || i.interviewType === "skill_based",
-    );
-
-    if (hasGeneral) {
-      completedStages.push("general_interview");
-      currentStage = "general_interview";
-    }
-    if (hasSkill) {
-      completedStages.push("skill_interview");
-      currentStage = "skill_interview";
-    }
-    if (candidate.profileStatus === "TALENT_POOL_READY") {
-      completedStages.push("talent_pool");
-      currentStage = "talent_pool";
+    const ready =
+      candidate.profileStatus === "PROFILE_READY" ||
+      (candidate.profileCompletionPercent ?? 0) >= 90;
+    if (ready) {
+      completedStages.push("profile_ready");
+      currentStage = "profile_ready";
     }
   }
 
@@ -82,6 +59,7 @@ export const computeUserJourney = async (user) => {
     completedStages: uniqueStages,
     currentStage,
     profileStatus: candidate?.profileStatus || null,
+    profileCompletionPercent: candidate?.profileCompletionPercent ?? 0,
     candidateId: candidate?._id || null,
   };
 };

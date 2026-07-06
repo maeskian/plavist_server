@@ -1,15 +1,15 @@
 import Candidate from "../models/Candidate.js";
 import { syncProfileStatus } from "./candidateProfileStatus.utils.js";
 
+// Profile quality only — interview completion no longer affects the score
+// (general/skill platform interviews were removed in Phase 1).
 const SCORE_WEIGHTS = {
   base: 25,
-  resume: 15,
-  social: 5,
-  workExperience: 10,
-  education: 10,
-  jobPreference: 10, // NEW
-  generalInterview: 15,
-  skillInterview: 10,
+  resume: 20,
+  social: 10,
+  workExperience: 15,
+  education: 15,
+  jobPreference: 15,
 };
 
 export const calculateProfileScoreLogic = (candidate) => {
@@ -37,33 +37,8 @@ export const calculateProfileScoreLogic = (candidate) => {
     score += SCORE_WEIGHTS.education;
   }
 
-  // Job Preference set?
   if (candidate.jobPreference) {
     score += SCORE_WEIGHTS.jobPreference;
-  }
-
-  // General interview done?
-  const hasGeneral =
-    candidate.hasTakenGeneralInterview === true ||
-    (Array.isArray(candidate.completedInterviews) &&
-      candidate.completedInterviews.some((i) => i.interviewType === "general"));
-
-  if (hasGeneral) {
-    score += SCORE_WEIGHTS.generalInterview;
-  }
-
-  // Skill interview done?
-  const hasSkill =
-    (Array.isArray(candidate.completedInterviews) &&
-      candidate.completedInterviews.some(
-        (i) =>
-          i.interviewType === "skill" || i.interviewType === "skill_based",
-      )) ||
-    (Array.isArray(candidate.skillInterviews) &&
-      candidate.skillInterviews.some((s) => s.status === "passed"));
-
-  if (hasSkill) {
-    score += SCORE_WEIGHTS.skillInterview;
   }
 
   return Math.min(100, Math.max(0, Math.round(score)));

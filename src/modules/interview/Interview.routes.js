@@ -1,7 +1,6 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
-import { requireGeneralPassed } from "../../middlewares/candidateGates.middleware.js";
 import {
   getAllInterviews,
   getInterviewDetailsByToken,
@@ -12,8 +11,6 @@ import {
   getInterviewStats,
   getInterviewStatsAdmin,
   getInterviewById,
-  startSkillInterview,
-  startGeneralInterview,
   uploadInterviewVideo,
   runCode,
   submitCode,
@@ -50,22 +47,18 @@ router.get(
   getInterviewById,
 );
 
-//This is for skill based Interview for starting
-router.post(
-  "/skill/start",
-  verifyToken,
-  verifyRole("candidate"),
-  requireGeneralPassed,
-  startSkillInterview,
-);
+// DEPRECATED (Phase 1): platform-wide general/skill interviews were removed.
+// Candidates now apply directly once their profile is >= 90% complete.
+const goneInterviewFlow = (req, res) => {
+  res.status(410).json({
+    success: false,
+    message:
+      "This interview flow has been removed. Complete your profile to 90% and apply to jobs directly.",
+  });
+};
 
-//This is for general based interview just to start
-router.post(
-  "/general/start",
-  verifyToken,
-  verifyRole("candidate"),
-  startGeneralInterview,
-);
+router.post("/skill/start", verifyToken, goneInterviewFlow);
+router.post("/general/start", verifyToken, goneInterviewFlow);
 
 //This is for getting interview from token for candidate
 router.get(

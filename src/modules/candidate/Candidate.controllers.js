@@ -6,16 +6,12 @@ import {
   sendValidationRes,
 } from "../../utils/sendResponse.utils.js";
 import { normalizeToArray } from "../../utils/normalizeObject.js";
-import {
-  calculateProfileScoreLogic,
-  recalculateAndSaveProfileScore,
-} from "../../utils/candidateProfileUtils.js";
+import { recalculateAndSaveProfileScore } from "../../utils/candidateProfileUtils.js";
 import Candidate from "../../models/Candidate.js";
-import Interview from "../../models/Interview.js";
 import JobPreference from "../../models/JobPreference.js";
 import User from "../../models/User.js";
 import { syncProfileStatus } from "../../utils/candidateProfileStatus.utils.js";
-import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
+import { getProfileCompletionChecklist } from "../../utils/profileCompletion.utils.js";
 import { getUploadedFileRef } from "../../utils/fileStorage.utils.js";
 import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
 
@@ -68,7 +64,6 @@ const createCandidate = async (req, res) => {
       experienceYears: experienceYears || {},
       profileStatus: "PROFILE_INCOMPLETE",
       plavistScore: 25,
-      hasTakenGeneralInterview: false,
     });
 
     await syncProfileStatus(candidate._id);
@@ -313,23 +308,7 @@ const getMyProfile = async (req, res) => {
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    const lastSkill =
-      candidate.skillInterviews?.[candidate.skillInterviews.length - 1];
-
     const profile = candidate.toObject();
-
-    // Expose interview token for in-app general interview (pending / in_progress)
-    if (profile.generalInterview?.interviewId) {
-      const generalInterview = await Interview.findById(
-        profile.generalInterview.interviewId,
-      ).select("token status");
-      if (
-        generalInterview &&
-        ["pending", "in_progress"].includes(generalInterview.status)
-      ) {
-        profile.generalInterview.token = generalInterview.token;
-      }
-    }
 
     if (profile.resume) {
       profile.resume = await toDownloadableUrl(profile.resume);
@@ -337,13 +316,8 @@ const getMyProfile = async (req, res) => {
 
     return sendSuccessRes(res, 200, "Profile fetched successfully", {
       ...profile,
-      skillRetryCredits: candidate.skillRetryCredits || 0,
-      generalRetryCredits: candidate.generalRetryCredits || 0,
-      skillRetryPricing: CANDIDATE_PAYMENTS.skillInterviewRetry,
-      generalRetryPricing: CANDIDATE_PAYMENTS.generalInterviewRetry,
-      // Retries are free now (no more ₹99/₹119 instant retry).
-      canPaySkillRetry: false,
-      canPayGeneralRetry: false,
+      profileCompletionPercent: candidate.profileCompletionPercent ?? 0,
+      profileCompletionChecklist: getProfileCompletionChecklist(candidate),
     });
   } catch (error) {
     console.error("getMyProfile error:", error);

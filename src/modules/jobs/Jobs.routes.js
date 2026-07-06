@@ -1,7 +1,7 @@
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
-import { requireTalentPoolReady } from "../../middlewares/candidateGates.middleware.js";
+import { requireProfileReady } from "../../middlewares/candidateGates.middleware.js";
 import { requireActiveJobSlot } from "../../middlewares/subscription.middleware.js";
 import {
   createJob,
@@ -27,7 +27,7 @@ const optionalAuth = (req, res, next) => {
 
 const getJobsWithCandidateGate = (req, res, next) => {
   if (req.user?.role === "candidate") {
-    return requireTalentPoolReady(req, res, () => getJobs(req, res));
+    return requireProfileReady(req, res, () => getJobs(req, res));
   }
   return getJobs(req, res);
 };

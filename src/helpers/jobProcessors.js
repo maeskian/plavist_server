@@ -10,20 +10,6 @@ import {
   generateConversationAnalysis,
   scoreCandidateAnswer,
 } from "../services/AiInterviewConversation.js";
-import { recalculateAndSaveProfileScore } from "../utils/candidateProfileUtils.js";
-import {
-  addDays,
-  GENERAL_RETRY_DAYS,
-  SKILL_RETRY_DAYS,
-  markTalentPoolReady,
-} from "../utils/candidateProfileStatus.utils.js";
-import Candidate from "../models/Candidate.js";
-import {
-  sendGeneralPassEmail,
-  sendGeneralFailEmail,
-  sendSkillPassEmail,
-  sendSkillFailEmail,
-} from "../services/mail.service.js";
 import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
 import {
   generateCandidateMentorAnalysis,
@@ -258,59 +244,15 @@ export async function processFinalAnalysis({ interviewId }) {
     interview.status = "analyzed";
     await interview.save();
 
-    const candidate = interview.candidateId
-      ? await Candidate.findById(interview.candidateId).populate("userId")
-      : null;
-    const candidateName =
-      interview.candidateName || candidate?.userId?.name || "Candidate";
-    const email = interview.candidateEmail || candidate?.contactEmail;
-
+    // LEGACY general/skill interviews: analysis stays on the Interview
+    // document (historical record) but no candidate status/score updates —
+    // these flows were removed in Phase 1.
     if (interview.interviewType === "general") {
       const score = analysisData.overallScore || 0;
-      const passed = score >= GENERAL_PASS_SCORE;
-
-      await Candidate.findByIdAndUpdate(interview.candidateId, {
-        $set: {
-          "generalInterview.status": passed ? "passed" : "failed",
-          "generalInterview.score": score,
-          "generalInterview.completedAt": new Date(),
-          "generalInterview.retryAvailableAt": passed
-            ? null
-            : addDays(GENERAL_RETRY_DAYS),
-          hasTakenGeneralInterview: true,
-        },
-        $push: {
-          completedInterviews: {
-            interviewId: interview._id,
-            interviewType: "general",
-            score,
-            completedAt: new Date(),
-          },
-        },
-      });
-
-      await recalculateAndSaveProfileScore(interview.candidateId);
-
-      if (email) {
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-        if (passed) {
-          await emailQueue.add("send-general-pass", {
-            to: email,
-            candidateName,
-            skillInterviewUrl: `${frontendUrl}/dashboard/candidate`,
-          });
-        } else {
-          await emailQueue.add("send-general-fail", {
-            to: email,
-            candidateName,
-          });
-        }
-      }
-
       await enqueueCandidateMentorAnalysis({
         interviewId: interview._id.toString(),
         interviewType: "general",
-        passed,
+        passed: score >= GENERAL_PASS_SCORE,
         overallScore: score,
       });
       return;
@@ -319,48 +261,10 @@ export async function processFinalAnalysis({ interviewId }) {
     if (interview.interviewType === "skill_based") {
       const techScore =
         analysisData.technicalScore ?? analysisData.overallScore ?? 0;
-      const passed = techScore >= SKILL_PASS_TECH_SCORE;
-      const skillsCovered = interview.metadata?.skillsCovered || [];
-
-      await Candidate.findByIdAndUpdate(interview.candidateId, {
-        $push: {
-          skillInterviews: {
-            interviewId: interview._id,
-            skillsCovered,
-            status: passed ? "passed" : "failed",
-            overallScore: techScore,
-            completedAt: new Date(),
-            retryAvailableAt: passed ? null : addDays(SKILL_RETRY_DAYS),
-          },
-          completedInterviews: {
-            interviewId: interview._id,
-            interviewType: "skill_based",
-            score: techScore,
-            completedAt: new Date(),
-          },
-        },
-      });
-
-      if (passed) {
-        await markTalentPoolReady(interview.candidateId);
-        await recalculateAndSaveProfileScore(interview.candidateId);
-        if (email) {
-          await emailQueue.add("send-skill-pass", {
-            to: email,
-            candidateName,
-          });
-        }
-      } else if (email) {
-        await emailQueue.add("send-skill-fail", {
-          to: email,
-          candidateName,
-        });
-      }
-
       await enqueueCandidateMentorAnalysis({
         interviewId: interview._id.toString(),
         interviewType: "skill_based",
-        passed,
+        passed: techScore >= SKILL_PASS_TECH_SCORE,
         overallScore: techScore,
       });
       return;
