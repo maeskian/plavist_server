@@ -51,7 +51,7 @@ if (process.env.environment !== "production") {
 }
 
 app.get("/", (req, res) => {
-  res.send("Hello! I am Plavist server");
+  res.send("Hello! I am Plavist Server");
 });
 
 app.get("/api/health/storage", async (req, res) => {
