@@ -9,18 +9,11 @@ const PORT = process.env.PORT || 8001;
 
 const start = async () => {
   try {
-    //Utility checking the razorpay environment
     assertRazorpayEnvironment();
-    // try {
-    //   //Utility checking the razorpay environment
-    //   console.log("[Brevo] API key and sender email loaded");
-    // } catch (brevoErr) {
-    //   console.warn("[Brevo] Email not configured:", brevoErr.message);
-    // }
     await ConnectDB();
     await seedSuperAdmin();
     app.listen(PORT, () => {
-      console.log(`Server is running on port:  ${PORT}`);
+      console.log(`Hello World from port: ${PORT}`);
     });
   } catch (error) {
     console.error("Oopsie! Server startup error:", error);

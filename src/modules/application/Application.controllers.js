@@ -18,6 +18,7 @@ import {
   enrichApplicationDoc,
 } from "../../utils/fileAccess.utils.js";
 import { resumeAnalysisQueue, emailQueue } from "../../helpers/queues.js";
+import { buildApplicationListFilter } from "../../utils/applicationFilter.utils.js";
 
 const applyToJob = async (req, res) => {
   try {
@@ -26,9 +27,6 @@ const applyToJob = async (req, res) => {
     const user = await User.findById(userId);
     if (!user) {
       return sendErrorRes(res, 403, null, "User not found");
-    }
-    if (!req.file) {
-      return sendValidationRes(res, null, "Resume file is required");
     }
 
     const candidate = await Candidate.findOne({ userId });
@@ -69,10 +67,6 @@ const applyToJob = async (req, res) => {
       applicantEmail: candidate.contactEmail?.toLowerCase(),
     }).sort({ updatedAt: -1 });
     if (existing) {
-      // Re-apply cooldown (per job):
-      // - If they applied before, block re-application for 30 days.
-      // - If they were rejected in the job-specific interview, start the 30-day timer from `rejectedAt`.
-      // - Otherwise start from `createdAt`.
       const baseDate = existing.rejectedAt || existing.createdAt || new Date();
       const reapplyEligibleAt = new Date(baseDate);
       reapplyEligibleAt.setDate(reapplyEligibleAt.getDate() + 30);
@@ -90,10 +84,26 @@ const applyToJob = async (req, res) => {
           }.`,
         );
       }
-      // Allowed: continue and create a new application.
     }
 
-    const resumeRef = getUploadedFileRef(req.file);
+    let resumeRef = getUploadedFileRef(req.file);
+
+    // No new upload — reuse resume already on the candidate profile (server-side)
+    if (!resumeRef) {
+      resumeRef = candidate.resume?.trim() || "";
+    }
+
+    if (!resumeRef) {
+      return sendValidationRes(
+        res,
+        null,
+        "Add a resume to your profile or upload one to apply.",
+      );
+    }
+
+    const profileSkills = (candidate.skills || [])
+      .map((s) => String(s).toLowerCase().trim())
+      .filter(Boolean);
 
     const newApplication = await Application.create({
       candidateId: candidate._id,
@@ -106,6 +116,8 @@ const applyToJob = async (req, res) => {
       companyId: existingJob.companyId,
       status: "pending",
       analysisResume: "pending",
+      extractedSkills: profileSkills,
+      experienceLevel: candidate.experienceLevel || undefined,
     });
 
     await Jobs.findByIdAndUpdate(existingJob._id, {
@@ -198,51 +210,12 @@ const getApplicationReport = async (req, res) => {
 
 const getAllApplications = async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      search,
-      jobId,
-      experienceLevel,
-      extractedSkills,
-      extractedExperience,
-      workType,
-      analysisResume,
-      aiScore,
-      jobRelevanceScore,
-      jobMatchScore,
-      status,
-    } = req.query;
+    const { page = 1, limit = 10 } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
-    const filter = {};
-
-    if (search) {
-      filter.$or = [
-        { applicantName: { $regex: search, $options: "i" } },
-        { applicantEmail: { $regex: search, $options: "i" } },
-      ];
-    }
-    if (jobId) filter.jobId = jobId;
-    if (experienceLevel) filter.experienceLevel = experienceLevel;
-    if (extractedSkills)
-      filter.extractedSkills = { $all: extractedSkills.split(",") };
-    if (extractedExperience) filter.extractedExperience = extractedExperience;
-    if (workType) filter.workType = workType;
-    if (analysisResume) filter.analysisResume = analysisResume;
-    if (status) filter.status = status;
-    if (aiScore)
-      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    if (jobRelevanceScore)
-      filter["aiResumeToJobAnalysis.jobRelevanceScore"] = {
-        $gte: Number(jobRelevanceScore),
-      };
-    if (jobMatchScore)
-      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
-        $gte: Number(jobMatchScore),
-      };
+    const filter = await buildApplicationListFilter(req.query);
 
     const applications = await Application.find(filter)
       .populate("jobId", "title")
@@ -283,40 +256,14 @@ const getAllCompanyApplications = async (req, res) => {
       return sendSuccessRes(res, 200, "No applications yet", { data: [] });
     }
 
-    const {
-      page = 1,
-      limit = 10,
-      search,
-      jobId,
-      experienceLevel,
-      extractedSkills,
-      aiScore,
-      jobMatchScore,
-      status,
-    } = req.query;
+    const { page = 1, limit = 10 } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
-    const filter = { companyId: companyJob.companyId };
-
-    if (search) {
-      filter.$or = [
-        { applicantName: { $regex: search, $options: "i" } },
-        { applicantEmail: { $regex: search, $options: "i" } },
-      ];
-    }
-    if (jobId) filter.jobId = jobId;
-    if (experienceLevel) filter.experienceLevel = experienceLevel;
-    if (extractedSkills)
-      filter.extractedSkills = { $all: extractedSkills.split(",") };
-    if (status) filter.status = status;
-    if (aiScore)
-      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    if (jobMatchScore)
-      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
-        $gte: Number(jobMatchScore),
-      };
+    const filter = await buildApplicationListFilter(req.query, {
+      companyId: companyJob.companyId,
+    });
 
     const applications = await Application.find(filter)
       .populate("jobId", "title")
@@ -363,38 +310,12 @@ const getAllCompanyApplications = async (req, res) => {
 const getJobApplications = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const {
-      page = 1,
-      limit = 10,
-      search,
-      experienceLevel,
-      extractedSkills,
-      aiScore,
-      jobMatchScore,
-      status,
-    } = req.query;
+    const { page = 1, limit = 10 } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
-    const filter = { jobId };
-
-    if (search) {
-      filter.$or = [
-        { applicantName: { $regex: search, $options: "i" } },
-        { applicantEmail: { $regex: search, $options: "i" } },
-      ];
-    }
-    if (experienceLevel) filter.experienceLevel = experienceLevel;
-    if (extractedSkills)
-      filter.extractedSkills = { $all: extractedSkills.split(",") };
-    if (status) filter.status = status;
-    if (aiScore)
-      filter["aiResumeToJobAnalysis.aiScore"] = { $gte: Number(aiScore) };
-    if (jobMatchScore)
-      filter["aiResumeToJobAnalysis.jobMatchScore"] = {
-        $gte: Number(jobMatchScore),
-      };
+    const filter = await buildApplicationListFilter(req.query, { jobId });
 
     const applications = await Application.find(filter)
       .populate("jobId", "title")

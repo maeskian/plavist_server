@@ -17,6 +17,9 @@ import {
   getAllCandidates,
   toggleCandidateStatus,
   deleteMyProfile,
+  searchColleges,
+  parseResumeForProfile,
+  applyParsedProfile,
 } from "./Candidate.controllers.js";
 import {
   listCandidateInterviews,
@@ -60,6 +63,15 @@ router.post(
   s3UploadMiddleware("resumes"),
   updateResume,
 );
+router.post(
+  "/resume/parse",
+  verifyToken,
+  upload.single("resume"),
+  s3UploadMiddleware("resumes"),
+  parseResumeForProfile,
+);
+router.post("/resume/apply", verifyToken, applyParsedProfile);
+router.get("/colleges/search", verifyToken, searchColleges);
 router.post("/job-preference", verifyToken, upsertJobPreference);
 router.delete("/me", verifyToken, deleteMyProfile);
 

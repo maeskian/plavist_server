@@ -1,0 +1,148 @@
+import Candidate from "../models/Candidate.js";
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Parse comma-separated skill query into normalized search terms. */
+export function parseSkillsQuery(extractedSkills) {
+  return String(extractedSkills || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Match skill terms against an array field (partial match per term, AND across terms).
+ * e.g. "java" matches "javascript"; "java, react" requires both.
+ */
+function arraySkillsMatchClause(field, skillTerms) {
+  if (!skillTerms.length) return null;
+  return {
+    $and: skillTerms.map((term) => ({
+      [field]: { $regex: escapeRegex(term), $options: "i" },
+    })),
+  };
+}
+
+/**
+ * Resolve candidate IDs whose profile skills match all requested terms (partial).
+ */
+async function findCandidateIdsMatchingSkills(skillTerms) {
+  if (!skillTerms.length) return [];
+
+  const clause = arraySkillsMatchClause("skills", skillTerms);
+  if (!clause) return [];
+
+  return Candidate.find(clause).distinct("_id");
+}
+
+/**
+ * Skills filter: application.extractedSkills OR linked candidate.profile skills.
+ * Supports partial match (java → javascript).
+ */
+async function applySkillsFilter(filter, extractedSkills) {
+  const skillTerms = parseSkillsQuery(extractedSkills);
+  if (!skillTerms.length) return filter;
+
+  const candidateIds = await findCandidateIdsMatchingSkills(skillTerms);
+
+  const skillsOr = [
+    arraySkillsMatchClause("extractedSkills", skillTerms),
+    ...(candidateIds.length
+      ? [{ candidateId: { $in: candidateIds } }]
+      : []),
+  ].filter(Boolean);
+
+  const skillsCondition = { $or: skillsOr };
+
+  if (filter.$or) {
+    const searchOr = filter.$or;
+    delete filter.$or;
+    filter.$and = [...(filter.$and || []), { $or: searchOr }, skillsCondition];
+  } else if (filter.$and) {
+    filter.$and.push(skillsCondition);
+  } else {
+    Object.assign(filter, skillsCondition);
+  }
+
+  return filter;
+}
+
+function applyScoreRange(filter, field, minVal, maxVal) {
+  const min = minVal !== undefined && minVal !== "" ? Number(minVal) : null;
+  const max = maxVal !== undefined && maxVal !== "" ? Number(maxVal) : null;
+
+  if (min != null && !Number.isNaN(min) && max != null && !Number.isNaN(max)) {
+    filter[field] = { $gte: min, $lte: max };
+  } else if (min != null && !Number.isNaN(min)) {
+    filter[field] = { $gte: min };
+  } else if (max != null && !Number.isNaN(max)) {
+    filter[field] = { $lte: max };
+  }
+}
+
+/**
+ * Build MongoDB filter for application list queries (async — skills use candidate lookup).
+ */
+export async function buildApplicationListFilter(query, baseFilter = {}) {
+  const {
+    search,
+    jobId,
+    experienceLevel,
+    extractedSkills,
+    extractedExperience,
+    analysisResume,
+    aiScore,
+    aiScoreMax,
+    jobRelevanceScore,
+    jobRelevanceScoreMax,
+    jobMatchScore,
+    jobMatchScoreMax,
+    status,
+  } = query;
+
+  const filter = { ...baseFilter };
+
+  if (search) {
+    filter.$or = [
+      { applicantName: { $regex: search, $options: "i" } },
+      { applicantEmail: { $regex: search, $options: "i" } },
+    ];
+  }
+  if (jobId) filter.jobId = jobId;
+  if (experienceLevel) filter.experienceLevel = experienceLevel;
+  if (extractedExperience) {
+    filter.extractedExperience = {
+      $regex: extractedExperience,
+      $options: "i",
+    };
+  }
+  if (analysisResume) filter.analysisResume = analysisResume;
+  if (status) filter.status = status;
+
+  applyScoreRange(
+    filter,
+    "aiResumeToJobAnalysis.aiScore",
+    aiScore,
+    aiScoreMax,
+  );
+  applyScoreRange(
+    filter,
+    "aiResumeToJobAnalysis.jobRelevanceScore",
+    jobRelevanceScore,
+    jobRelevanceScoreMax,
+  );
+  applyScoreRange(
+    filter,
+    "aiResumeToJobAnalysis.jobMatchScore",
+    jobMatchScore,
+    jobMatchScoreMax,
+  );
+
+  if (extractedSkills) {
+    await applySkillsFilter(filter, extractedSkills);
+  }
+
+  return filter;
+}

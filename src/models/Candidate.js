@@ -22,6 +22,11 @@ const EducationSchema = new Schema({
   degree: String,
   institution: String,
   graduationYear: Number,
+  gradeType: {
+    type: String,
+    enum: ["cgpa", "percentage"],
+  },
+  gradeValue: { type: Number, default: null },
   description: String,
 });
 

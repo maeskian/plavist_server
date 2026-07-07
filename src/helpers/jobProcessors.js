@@ -159,39 +159,122 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     }
 
     console.log(`${logPrefix} — calling Gemini`);
-    const aiData = await withTimeout(
-      aiResumeAnalysis(
-        existingJob.title,
-        existingJob.description,
-        existingJob.experienceLevel,
-        existingJob.skills,
-        extractedText,
-      ),
-      120_000,
-      "Resume AI analysis",
+    let aiData;
+    try {
+      aiData = await withTimeout(
+        aiResumeAnalysis(
+          existingJob.title,
+          existingJob.description,
+          existingJob.experienceLevel,
+          existingJob.skills,
+          extractedText,
+        ),
+        120_000,
+        "Resume AI analysis",
+      );
+    } catch (aiError) {
+      console.warn(
+        `${logPrefix} — AI timeout/error, heuristic fallback:`,
+        aiError.message,
+      );
+      const { heuristicResumeAnalysis } = await import(
+        "../utils/heuristicResumeAnalysis.utils.js"
+      );
+      aiData = heuristicResumeAnalysis({
+        resumeText: extractedText,
+        jobTitle: existingJob.title,
+        jobDescription: existingJob.description,
+        jobExperienceLevel: existingJob.experienceLevel,
+        jobSkills: existingJob.skills,
+      });
+    }
+
+    const analysis = aiData.aiResumeToJobAnalysis || {};
+    const method = aiData.analysisMethod || "ai";
+
+    const existingApp = await Application.findById(applicationId).select(
+      "extractedSkills",
     );
+    const mergedSkills = [
+      ...new Set(
+        [
+          ...(existingApp?.extractedSkills || []),
+          ...(aiData.extractedSkills || []),
+        ]
+          .map((s) => String(s).toLowerCase().trim())
+          .filter(Boolean),
+      ),
+    ];
 
     await Application.findByIdAndUpdate(applicationId, {
       $set: {
         analysisResume: "completed",
-        extractedSkills: aiData.extractedSkills,
-        extractedExperience: aiData.extractedExperience,
-        experienceLevel: aiData.experienceLevel,
-        "aiResumeToJobAnalysis.aiScore": aiData.aiResumeToJobAnalysis.aiScore,
+        extractedSkills: mergedSkills,
+        extractedExperience: aiData.extractedExperience || "",
+        experienceLevel: aiData.experienceLevel || existingJob.experienceLevel,
+        "aiResumeToJobAnalysis.aiScore": analysis.aiScore ?? 0,
         "aiResumeToJobAnalysis.jobRelevanceScore":
-          aiData.aiResumeToJobAnalysis.jobRelevanceScore,
-        "aiResumeToJobAnalysis.jobMatchScore":
-          aiData.aiResumeToJobAnalysis.jobMatchScore,
+          analysis.jobRelevanceScore ?? 0,
+        "aiResumeToJobAnalysis.jobMatchScore": analysis.jobMatchScore ?? 0,
       },
     });
-    console.log(`${logPrefix} — completed`);
+    console.log(
+      `${logPrefix} — completed (${method}) scores: match=${analysis.jobMatchScore} ai=${analysis.aiScore}`,
+    );
   } catch (error) {
     console.error(`${logPrefix} — error:`, error.message);
+    // Last-resort: never leave recruiters without scores if we had resume text
     try {
+      const app = await Application.findById(applicationId).populate("jobId");
+      if (app?.jobId) {
+        const { heuristicResumeAnalysis } = await import(
+          "../utils/heuristicResumeAnalysis.utils.js"
+        );
+        let extractedText = "";
+        if (resume) {
+          try {
+            const fileBuffer = await resolveFileBuffer(resume);
+            const { default: pdfParse } =
+              await import("pdf-parse/lib/pdf-parse.js");
+            const pdfData = await pdfParse(fileBuffer);
+            extractedText = pdfData.text || "";
+          } catch {
+            /* PDF already failed earlier */
+          }
+        }
+        if (extractedText.trim()) {
+          const fallback = heuristicResumeAnalysis({
+            resumeText: extractedText,
+            jobTitle: app.jobId.title,
+            jobDescription: app.jobId.description,
+            jobExperienceLevel: app.jobId.experienceLevel,
+            jobSkills: app.jobId.skills,
+          });
+          const scores = fallback.aiResumeToJobAnalysis || {};
+          await Application.findByIdAndUpdate(applicationId, {
+            $set: {
+              analysisResume: "completed",
+              extractedSkills: fallback.extractedSkills,
+              extractedExperience: fallback.extractedExperience,
+              experienceLevel: fallback.experienceLevel,
+              "aiResumeToJobAnalysis.aiScore": scores.aiScore ?? 40,
+              "aiResumeToJobAnalysis.jobRelevanceScore":
+                scores.jobRelevanceScore ?? 40,
+              "aiResumeToJobAnalysis.jobMatchScore": scores.jobMatchScore ?? 40,
+            },
+          });
+          console.log(`${logPrefix} — recovered via emergency heuristic`);
+          return;
+        }
+      }
       await Application.findByIdAndUpdate(applicationId, {
         $set: { analysisResume: "failed" },
       });
-    } catch (_) {}
+    } catch (_) {
+      await Application.findByIdAndUpdate(applicationId, {
+        $set: { analysisResume: "failed" },
+      });
+    }
   }
 }
 

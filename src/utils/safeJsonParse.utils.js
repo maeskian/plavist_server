@@ -98,25 +98,37 @@ export function extractLooseJsonFields(raw) {
       .replace(/\\\\/g, "\\");
   }
 
-  const numberFieldRe =
-    /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(-?\d+(?:\.\d+)?)/g;
+  const numberFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(-?\d+(?:\.\d+)?)/g;
   while ((match = numberFieldRe.exec(text)) !== null) {
     if (!(match[1] in result)) {
       result[match[1]] = Number(match[2]);
     }
   }
 
-  // Recover nested objects by finding balanced braces for object-valued fields
-  const objectFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(\{)/g;
-  while ((match = objectFieldRe.exec(text)) !== null) {
-    const key = match[1];
-    if (key in result) continue;
-    const start = match.index + match[0].length - 1;
-    const nested = extractBalancedJson(text.slice(start));
-    if (nested) {
-      const parsed = tryParseJson(nested);
-      if (parsed !== null) result[key] = parsed;
+  // Nested aiResumeToJobAnalysis { "aiScore": 72, ... }
+  const nestedMatch = text.match(/"aiResumeToJobAnalysis"\s*:\s*\{([^{}]*)\}/);
+  if (nestedMatch) {
+    const inner = nestedMatch[1];
+    const nested = {};
+    let innerMatch;
+    const innerNumRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*(-?\d+(?:\.\d+)?)/g;
+    while ((innerMatch = innerNumRe.exec(inner)) !== null) {
+      nested[innerMatch[1]] = Number(innerMatch[2]);
     }
+    if (Object.keys(nested).length > 0) {
+      result.aiResumeToJobAnalysis = nested;
+    }
+  }
+
+  // extractedSkills array: ["java","react"]
+  const skillsMatch = text.match(/"extractedSkills"\s*:\s*\[([\s\S]*?)\]/);
+  if (skillsMatch && !result.extractedSkills) {
+    const skills = [...skillsMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)]
+      .map((m) =>
+        m[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").toLowerCase().trim(),
+      )
+      .filter(Boolean);
+    if (skills.length) result.extractedSkills = skills;
   }
 
   return Object.keys(result).length > 0 ? result : null;
@@ -176,4 +188,14 @@ export function safeJsonParse(raw) {
   if (loose) return loose;
 
   throw new SyntaxError("Could not parse JSON from model output");
+}
+
+/** Debug helper — log raw model output when parsing fails. */
+export function logJsonParseFailure(label, raw, err) {
+  const text = String(raw || "");
+  console.error(`[${label}] JSON parse failed: ${err?.message || err}`);
+  console.error(
+    `[${label}] Raw length=${text.length} snippet:`,
+    text.slice(0, 600).replace(/\s+/g, " "),
+  );
 }

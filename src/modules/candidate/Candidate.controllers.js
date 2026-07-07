@@ -12,8 +12,21 @@ import JobPreference from "../../models/JobPreference.js";
 import User from "../../models/User.js";
 import { syncProfileStatus } from "../../utils/candidateProfileStatus.utils.js";
 import { getProfileCompletionChecklist } from "../../utils/profileCompletion.utils.js";
-import { getUploadedFileRef } from "../../utils/fileStorage.utils.js";
+import { getUploadedFileRef, resolveFileBuffer } from "../../utils/fileStorage.utils.js";
 import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
+import { searchCollegesIndia } from "../../services/collegesIndia.service.js";
+import { parseResumeToCandidateProfile } from "../../services/AiResumeProfileParser.service.js";
+
+function sanitizeEducationEntries(education) {
+  return normalizeToArray(education).map((entry) => {
+    const e = { ...entry };
+    if (!e.gradeType || !["cgpa", "percentage"].includes(e.gradeType)) {
+      delete e.gradeType;
+      e.gradeValue = null;
+    }
+    return e;
+  });
+}
 
 // ============================================
 // CREATE CANDIDATE
@@ -59,7 +72,7 @@ const createCandidate = async (req, res) => {
       experienceLevel,
       skills: normalizeToArray(skills),
       workExperience: normalizeToArray(workExperience),
-      education: normalizeToArray(education),
+      education: sanitizeEducationEntries(education),
       socialLinks: normalizeToArray(socialLinks),
       experienceYears: experienceYears || {},
       profileStatus: "PROFILE_INCOMPLETE",
@@ -166,7 +179,7 @@ const updateWorkExperience = async (req, res) => {
 
     candidate.workExperience = normalizeToArray(workExperience);
     await candidate.save();
-    await recalculateAndSaveProfileScore(candidate._id);
+    await syncProfileStatus(candidate._id);
 
     return sendSuccessRes(
       res,
@@ -192,9 +205,9 @@ const updateEducation = async (req, res) => {
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    candidate.education = normalizeToArray(education);
+    candidate.education = sanitizeEducationEntries(education);
     await candidate.save();
-    await recalculateAndSaveProfileScore(candidate._id);
+    await syncProfileStatus(candidate._id);
 
     return sendSuccessRes(res, 200, "Education updated", candidate.education);
   } catch (error) {
@@ -308,7 +321,14 @@ const getMyProfile = async (req, res) => {
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    const profile = candidate.toObject();
+    // Always return fresh completion metrics
+    await syncProfileStatus(candidate._id);
+    const fresh = await Candidate.findOne({ userId })
+      .populate("jobPreference")
+      .populate("applications")
+      .populate("userId");
+
+    const profile = fresh.toObject();
 
     if (profile.resume) {
       profile.resume = await toDownloadableUrl(profile.resume);
@@ -316,8 +336,8 @@ const getMyProfile = async (req, res) => {
 
     return sendSuccessRes(res, 200, "Profile fetched successfully", {
       ...profile,
-      profileCompletionPercent: candidate.profileCompletionPercent ?? 0,
-      profileCompletionChecklist: getProfileCompletionChecklist(candidate),
+      profileCompletionPercent: fresh.profileCompletionPercent ?? 0,
+      profileCompletionChecklist: getProfileCompletionChecklist(fresh),
     });
   } catch (error) {
     console.error("getMyProfile error:", error);
@@ -474,6 +494,133 @@ const deleteMyProfile = async (req, res) => {
   }
 };
 
+// ============================================
+// SEARCH COLLEGES (India AISHE API proxy)
+// ============================================
+const searchColleges = async (req, res) => {
+  try {
+    const keyword = String(req.query.keyword || req.headers.keyword || "").trim();
+    if (keyword.length < 2) {
+      return sendSuccessRes(res, 200, "Colleges fetched", []);
+    }
+    const colleges = await searchCollegesIndia(keyword);
+    return sendSuccessRes(res, 200, "Colleges fetched", colleges);
+  } catch (error) {
+    console.error("searchColleges error:", error);
+    return sendErrorRes(res, 502, error, "Failed to search colleges");
+  }
+};
+
+// ============================================
+// PARSE RESUME → structured profile draft (preview)
+// ============================================
+async function extractResumeText(file) {
+  const buffer = file?.buffer || (await resolveFileBuffer(getUploadedFileRef(file)));
+  if (!buffer) return "";
+
+  const mime = file?.mimetype || "";
+  const name = file?.originalname || "";
+
+  if (mime.includes("pdf") || name.toLowerCase().endsWith(".pdf")) {
+    const { default: pdfParse } = await import("pdf-parse/lib/pdf-parse.js");
+    const pdfData = await pdfParse(buffer);
+    return pdfData.text || "";
+  }
+
+  // Plain text / doc fallback — best-effort UTF-8 read
+  return buffer.toString("utf8");
+}
+
+const parseResumeForProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const candidate = await Candidate.findOne({ userId });
+    if (!candidate)
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+
+    if (!req.file) {
+      return sendValidationRes(res, null, "Resume file is required");
+    }
+
+    const extractedText = await extractResumeText(req.file);
+    if (!extractedText.trim()) {
+      return sendValidationRes(
+        res,
+        null,
+        "Could not extract text from resume. Try a PDF.",
+      );
+    }
+
+    const parsed = await parseResumeToCandidateProfile(extractedText);
+
+    // Store resume file if not already set
+    const resumeRef = getUploadedFileRef(req.file);
+    if (resumeRef && !candidate.resume) {
+      candidate.resume = resumeRef;
+      await candidate.save();
+      await syncProfileStatus(candidate._id);
+    }
+
+    return sendSuccessRes(res, 200, "Resume parsed successfully", {
+      parsed,
+      resumeStored: Boolean(resumeRef),
+    });
+  } catch (error) {
+    console.error("parseResumeForProfile error:", error);
+    return sendErrorRes(res, 500, error, "Failed to parse resume");
+  }
+};
+
+// ============================================
+// APPLY PARSED PROFILE (after user review)
+// ============================================
+const applyParsedProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const {
+      contactPhone,
+      contactEmail,
+      skills,
+      experienceLevel,
+      experienceYears,
+      education,
+      workExperience,
+    } = req.body;
+
+    const candidate = await Candidate.findOne({ userId });
+    if (!candidate)
+      return sendErrorRes(res, 404, null, "Candidate profile not found");
+
+    if (contactPhone !== undefined) candidate.contactPhone = contactPhone;
+    if (contactEmail !== undefined) candidate.contactEmail = contactEmail;
+    if (skills !== undefined) candidate.skills = normalizeToArray(skills);
+    if (experienceLevel !== undefined)
+      candidate.experienceLevel = experienceLevel;
+    if (experienceYears !== undefined)
+      candidate.experienceYears = experienceYears;
+    if (education !== undefined)
+      candidate.education = sanitizeEducationEntries(education);
+    if (workExperience !== undefined)
+      candidate.workExperience = normalizeToArray(workExperience);
+
+    await candidate.save();
+    await syncProfileStatus(candidate._id);
+
+    const updated = await Candidate.findById(candidate._id).populate(
+      "jobPreference",
+    );
+
+    return sendSuccessRes(res, 200, "Profile updated from resume", {
+      ...updated.toObject(),
+      profileCompletionPercent: updated.profileCompletionPercent ?? 0,
+      profileCompletionChecklist: getProfileCompletionChecklist(updated),
+    });
+  } catch (error) {
+    console.error("applyParsedProfile error:", error);
+    return sendErrorRes(res, 500, error, "Failed to apply profile");
+  }
+};
+
 // Placeholder for future
 const createCandidateWithResume = async (req, res) => {
   return sendSuccessRes(res, 501, "Feature coming soon");
@@ -499,4 +646,7 @@ export {
   deleteMyProfile,
   createCandidateWithResume,
   updateCandidate,
+  searchColleges,
+  parseResumeForProfile,
+  applyParsedProfile,
 };

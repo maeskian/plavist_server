@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import {
   safeJsonParse,
   extractLooseJsonFields,
+  logJsonParseFailure,
 } from "../utils/safeJsonParse.utils.js";
 import {
   VERTEX_FAST_MODEL,
@@ -121,6 +122,15 @@ export const geminiGenerateJson = async (opts) => {
   try {
     return safeJsonParse(text);
   } catch (firstErr) {
+    const looseFirst = extractLooseJsonFields(text);
+    if (looseFirst) {
+      console.warn(
+        "[Vertex Gemini] Recovered via loose field extraction (first response)",
+      );
+      return looseFirst;
+    }
+
+    logJsonParseFailure("Vertex Gemini", text, firstErr);
     console.warn(
       "[Vertex Gemini] JSON parse failed, retrying with compact output:",
       firstErr.message,
@@ -142,8 +152,122 @@ export const geminiGenerateJson = async (opts) => {
         console.warn("[Vertex Gemini] Using loose field extraction fallback");
         return loose;
       }
+      logJsonParseFailure("Vertex Gemini retry", retryText, secondErr);
       throw secondErr;
     }
+  }
+};
+
+/** Flat JSON schema for resume-vs-job analysis (no nested objects — reliable parsing). */
+export const RESUME_ANALYSIS_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "extractedSkills",
+    "experienceLevel",
+    "extractedExperience",
+    "aiScore",
+    "jobRelevanceScore",
+    "jobMatchScore",
+  ],
+  properties: {
+    extractedSkills: {
+      type: "array",
+      items: { type: "string" },
+      maxItems: 40,
+    },
+    experienceLevel: {
+      type: "string",
+      enum: [
+        "internship",
+        "entry-level",
+        "associate",
+        "mid-level",
+        "senior-level",
+      ],
+    },
+    extractedExperience: { type: "string", maxLength: 200 },
+    aiScore: { type: "integer", minimum: 0, maximum: 100 },
+    jobRelevanceScore: { type: "integer", minimum: 0, maximum: 100 },
+    jobMatchScore: { type: "integer", minimum: 0, maximum: 100 },
+  },
+  required: [
+    "extractedSkills",
+    "experienceLevel",
+    "extractedExperience",
+    "aiScore",
+    "jobRelevanceScore",
+    "jobMatchScore",
+  ],
+};
+
+/**
+ * Gemini call with JSON Schema enforcement — highest first-try success rate.
+ */
+export const geminiGenerateStructuredJson = async ({
+  userPrompt,
+  systemInstruction,
+  responseJsonSchema = RESUME_ANALYSIS_JSON_SCHEMA,
+  model = VERTEX_ANALYSIS_MODEL,
+  temperature = 0.1,
+  maxOutputTokens = 1024,
+}) => {
+  const ai = getVertexAI();
+  const mergedSystem = systemInstruction
+    ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${systemInstruction}`
+    : JSON_ONLY_SYSTEM_INSTRUCTION;
+
+  const config = {
+    temperature,
+    maxOutputTokens,
+    responseMimeType: "application/json",
+    responseJsonSchema,
+    systemInstruction: mergedSystem,
+  };
+
+  let response;
+  try {
+    response = await ai.models.generateContent({
+      model,
+      contents: userPrompt,
+      config,
+    });
+  } catch (err) {
+    if (model !== VERTEX_FAST_MODEL) {
+      console.warn(
+        `[Vertex Gemini] Structured ${model} failed (${err.message}); retrying ${VERTEX_FAST_MODEL}`,
+      );
+      return geminiGenerateStructuredJson({
+        userPrompt,
+        systemInstruction,
+        responseJsonSchema,
+        model: VERTEX_FAST_MODEL,
+        temperature,
+        maxOutputTokens,
+      });
+    }
+    throw err;
+  }
+
+  const text = response.text;
+  if (!text?.trim()) {
+    throw new Error("Empty structured JSON from Vertex Gemini");
+  }
+
+  if (process.env.RESUME_AI_DEBUG === "true") {
+    console.log("[Vertex Gemini] structured raw:", text.slice(0, 800));
+  }
+
+  try {
+    return safeJsonParse(text);
+  } catch (parseErr) {
+    const loose = extractLooseJsonFields(text);
+    if (loose) {
+      console.warn("[Vertex Gemini] Structured response recovered via loose parse");
+      return loose;
+    }
+    logJsonParseFailure("Vertex Gemini structured", text, parseErr);
+    throw parseErr;
   }
 };
 
