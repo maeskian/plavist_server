@@ -12,7 +12,6 @@ import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
 import PreUser from "../../models/Pre-User.js";
-import { emailQueue } from "../../helpers/queues.js";
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
@@ -56,12 +55,8 @@ const register = async (req, res) => {
     });
     await newOtp.save();
 
-    // Send OTP via email (non-blocking)
-    await emailQueue.add("send-otp", {
-      email,
-      otp,
-      name,
-    });
+    // Send OTP immediately — do not block on Redis/BullMQ (often unavailable on single-node EC2).
+    await sendOtpEmail(email, otp, name);
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
@@ -205,11 +200,7 @@ const forgotPassword = async (req, res) => {
     });
     await newOtp.save();
 
-    // Send OTP via email
-    await emailQueue.add("send-otp", {
-      email,
-      otp,
-    });
+    await sendOtpEmail(email, otp, user?.name || "");
 
     sendSuccessRes(res, 200, "Password reset OTP sent to your email");
   } catch (error) {

@@ -5,10 +5,21 @@ APP_DIR="/home/ubuntu/plavist_server"
 HEALTH_URL="http://127.0.0.1:8001/"
 HEALTH_RETRIES=12
 HEALTH_SLEEP=5
+MIN_FREE_MB=400
 
 cd "$APP_DIR"
 
 PREV_COMMIT="$(git rev-parse HEAD)"
+
+disk_free_mb() {
+  df -m / | awk 'NR==2 {print $4}'
+}
+
+cleanup_docker_artifacts() {
+  echo "🧹 Pruning unused Docker images and build cache..."
+  docker image prune -a -f --filter "until=24h" 2>/dev/null || true
+  docker builder prune -a -f --filter "until=24h" 2>/dev/null || true
+}
 
 rollback() {
   echo "❌ Deployment failed - Rolling back to ${PREV_COMMIT}"
@@ -31,12 +42,29 @@ wait_for_health() {
   return 1
 }
 
+FREE_MB="$(disk_free_mb)"
+echo "💾 Disk free: ${FREE_MB}MB"
+if [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
+  echo "⚠️  Low disk — running emergency cleanup..."
+  cleanup_docker_artifacts
+  sudo journalctl --vacuum-size=100M 2>/dev/null || true
+  sudo apt-get clean 2>/dev/null || true
+  git gc --prune=now 2>/dev/null || true
+  FREE_MB="$(disk_free_mb)"
+  echo "💾 Disk free after cleanup: ${FREE_MB}MB"
+  if [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
+    echo "❌ Not enough disk space (${FREE_MB}MB free, need ${MIN_FREE_MB}MB). Resize the EBS volume."
+    exit 1
+  fi
+fi
+
 echo "🔧 Fixing permissions..."
 sudo chown -R ubuntu:ubuntu "$APP_DIR"
 
 echo "📥 Pulling latest code..."
 git fetch origin main
 git reset --hard origin/main
+git gc --prune=now 2>/dev/null || true
 
 echo "🔑 Setting up GCP key..."
 mkdir -p gcp
@@ -48,8 +76,10 @@ else
   echo "⚠️  GCP_SERVICE_ACCOUNT_JSON not provided"
 fi
 
+cleanup_docker_artifacts
+
 echo "🏗️  Building new image..."
-docker compose build --no-cache plavist-server
+docker compose build plavist-server
 
 echo "🚀 Starting new container..."
 if ! docker compose up -d --no-deps plavist-server; then
@@ -59,7 +89,8 @@ fi
 
 echo "⏳ Checking if new version is healthy..."
 if wait_for_health; then
-  docker image prune -f
+  cleanup_docker_artifacts
+  echo "💾 Disk free after deploy: $(disk_free_mb)MB"
   echo "🎉 Deployment completed successfully!"
 else
   rollback

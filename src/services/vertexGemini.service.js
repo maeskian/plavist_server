@@ -201,6 +201,85 @@ export const RESUME_ANALYSIS_JSON_SCHEMA = {
   ],
 };
 
+/** Schema for onboarding resume → candidate profile parse. */
+export const RESUME_PROFILE_PARSE_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "contactPhone",
+    "contactEmail",
+    "skills",
+    "experienceLevel",
+    "experienceYears",
+    "education",
+    "workExperience",
+  ],
+  properties: {
+    contactPhone: { type: "string", maxLength: 20 },
+    contactEmail: { type: "string", maxLength: 120 },
+    skills: {
+      type: "array",
+      items: { type: "string" },
+      maxItems: 50,
+    },
+    experienceLevel: {
+      type: "string",
+      enum: [
+        "internship",
+        "entry-level",
+        "associate",
+        "mid-level",
+        "senior-level",
+      ],
+    },
+    experienceYears: {
+      type: "object",
+      properties: {
+        years: { type: "integer", minimum: 0, maximum: 50 },
+        months: { type: "integer", minimum: 0, maximum: 11 },
+        isFresher: { type: "boolean" },
+      },
+    },
+    education: {
+      type: "array",
+      maxItems: 8,
+      items: {
+        type: "object",
+        properties: {
+          degree: { type: "string" },
+          institution: { type: "string" },
+          graduationYear: { type: "integer" },
+          gradeType: { type: "string" },
+          gradeValue: { type: "number" },
+          description: { type: "string" },
+        },
+      },
+    },
+    workExperience: {
+      type: "array",
+      maxItems: 12,
+      items: {
+        type: "object",
+        properties: {
+          companyName: { type: "string" },
+          role: { type: "string" },
+          startDate: { type: "string" },
+          endDate: { type: "string" },
+          description: { type: "string" },
+          isCurrent: { type: "boolean" },
+        },
+      },
+    },
+  },
+  required: [
+    "contactEmail",
+    "skills",
+    "experienceLevel",
+    "education",
+    "workExperience",
+  ],
+};
+
 /**
  * Gemini call with JSON Schema enforcement — highest first-try success rate.
  */

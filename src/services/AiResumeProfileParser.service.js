@@ -1,7 +1,12 @@
 import {
-  geminiGenerateJson,
+  geminiGenerateStructuredJson,
+  RESUME_PROFILE_PARSE_JSON_SCHEMA,
   VERTEX_ANALYSIS_MODEL,
 } from "./vertexGemini.service.js";
+import {
+  extractSkillsFromResume,
+  inferExperienceLevel,
+} from "../utils/heuristicResumeAnalysis.utils.js";
 
 const EXPERIENCE_LEVELS = [
   "internship",
@@ -40,7 +45,7 @@ export async function parseResumeToCandidateProfile(extractedText) {
     throw new Error("Resume text is empty");
   }
 
-  const prompt = `You are an expert resume parser for Indian IT job seekers. Extract structured profile data from the resume below.
+  const prompt = `Extract structured profile data from this resume for an Indian IT job seeker.
 
 RESUME TEXT:
 ${text}
@@ -48,67 +53,61 @@ ${text}
 RULES:
 1. contactPhone: Indian mobile if present (10 digits, may include +91)
 2. contactEmail: primary email
-3. skills: lowercase technical skills only (languages, frameworks, tools). At least what is clearly listed.
+3. skills: lowercase technical skills (languages, frameworks, tools) — include everything clearly listed
 4. experienceLevel: one of ${EXPERIENCE_LEVELS.join(", ")}
-5. experienceYears: { years: number, months: number, isFresher: boolean } — infer total IT experience
-6. education: array of { degree, institution, graduationYear, gradeType ("cgpa"|"percentage"|""), gradeValue (number or null), description }
-   - degree should match common forms like ${DEGREE_HINTS.join(", ")}
-   - institution = college/university name
-   - graduationYear = 4-digit year if known, else best estimate
-   - gradeType "cgpa" if CGPA/GPA mentioned, "percentage" if % mentioned, else ""
-7. workExperience: array of { companyName, role, startDate (YYYY-MM-DD or ""), endDate (YYYY-MM-DD or ""), description, isCurrent }
-   - role = job title (e.g. React Developer, Backend Engineer)
-8. Omit empty arrays; use [] if none found.
+5. experienceYears: total IT experience inferred from roles
+6. education: degree, institution, graduationYear, gradeType (cgpa|percentage|""), gradeValue, description
+   - degree examples: ${DEGREE_HINTS.join(", ")}
+7. workExperience: companyName, role (job title), startDate/endDate as YYYY-MM-DD or "", description, isCurrent
+8. Use [] only when a section is truly absent in the resume.`;
 
-Return ONLY valid JSON:
-{
-  "contactPhone": "string",
-  "contactEmail": "string",
-  "skills": ["string"],
-  "experienceLevel": "string",
-  "experienceYears": { "years": 0, "months": 0, "isFresher": false },
-  "education": [
-    {
-      "degree": "string",
-      "institution": "string",
-      "graduationYear": 2024,
-      "gradeType": "cgpa",
-      "gradeValue": 8.5,
-      "description": "string"
-    }
-  ],
-  "workExperience": [
-    {
-      "companyName": "string",
-      "role": "string",
-      "startDate": "YYYY-MM-DD",
-      "endDate": "YYYY-MM-DD",
-      "description": "string",
-      "isCurrent": false
-    }
-  ]
-}`;
+  let raw = {};
+  try {
+    raw = await geminiGenerateStructuredJson({
+      model: VERTEX_ANALYSIS_MODEL,
+      systemInstruction:
+        "You are a resume parsing API. Return JSON matching the schema. Skills must be lowercase.",
+      userPrompt: prompt,
+      responseJsonSchema: RESUME_PROFILE_PARSE_JSON_SCHEMA,
+      temperature: 0.1,
+      maxOutputTokens: 4096,
+    });
+  } catch (err) {
+    console.error("[ProfileParser] Structured parse failed:", err.message);
+  }
 
-  const raw = await geminiGenerateJson({
-    model: VERTEX_ANALYSIS_MODEL,
-    systemInstruction:
-      "You are a JSON-only API. Return ONLY valid JSON. Dates as ISO YYYY-MM-DD strings.",
-    userPrompt: prompt,
-    temperature: 0.15,
-    maxOutputTokens: 4096,
-  });
+  const normalized = normalizeParsedProfile(raw, text);
 
-  return normalizeParsedProfile(raw);
+  const sparse =
+    normalized.skills.length === 0 &&
+    normalized.education.length === 0 &&
+    normalized.workExperience.length === 0;
+
+  if (sparse) {
+    console.warn(
+      "[ProfileParser] Sparse AI result — applied heuristic backfill from resume text",
+    );
+  }
+
+  return normalized;
 }
 
-function normalizeParsedProfile(raw) {
+function normalizeParsedProfile(raw, resumeText = "") {
   const level = EXPERIENCE_LEVELS.includes(raw?.experienceLevel)
     ? raw.experienceLevel
-    : "entry-level";
+    : inferExperienceLevel(resumeText);
 
-  const skills = Array.isArray(raw?.skills)
-    ? [...new Set(raw.skills.map((s) => String(s).toLowerCase().trim()).filter(Boolean))]
+  let skills = Array.isArray(raw?.skills)
+    ? [
+        ...new Set(
+          raw.skills.map((s) => String(s).toLowerCase().trim()).filter(Boolean),
+        ),
+      ]
     : [];
+
+  if (skills.length === 0 && resumeText) {
+    skills = extractSkillsFromResume(resumeText);
+  }
 
   const education = (Array.isArray(raw?.education) ? raw.education : [])
     .map((e) => ({
@@ -140,10 +139,23 @@ function normalizeParsedProfile(raw) {
     .filter((w) => w.companyName || w.role);
 
   const exp = raw?.experienceYears || {};
+  const text = String(resumeText || "");
+
+  let contactEmail = String(raw?.contactEmail || "").trim();
+  if (!contactEmail) {
+    const emailMatch = text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/);
+    contactEmail = emailMatch?.[0] || "";
+  }
+
+  let contactPhone = String(raw?.contactPhone || "").trim();
+  if (!contactPhone) {
+    const phoneMatch = text.match(/(?:\+91[\s-]?)?[6-9]\d{9}/);
+    contactPhone = phoneMatch?.[0]?.replace(/\s/g, "") || "";
+  }
 
   return {
-    contactPhone: String(raw?.contactPhone || "").trim(),
-    contactEmail: String(raw?.contactEmail || "").trim(),
+    contactPhone,
+    contactEmail,
     skills,
     experienceLevel: level,
     experienceYears: {

@@ -120,15 +120,35 @@ export function extractLooseJsonFields(raw) {
     }
   }
 
-  // extractedSkills array: ["java","react"]
-  const skillsMatch = text.match(/"extractedSkills"\s*:\s*\[([\s\S]*?)\]/);
-  if (skillsMatch && !result.extractedSkills) {
-    const skills = [...skillsMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)]
+  const extractQuotedArray = (fieldName) => {
+    const match = text.match(
+      new RegExp(`"${fieldName}"\\s*:\\s*\\[([\\s\\S]*?)\\]`),
+    );
+    if (!match || result[fieldName]) return;
+    const items = [...match[1].matchAll(/"((?:\\.|[^"\\])*)"/g)]
       .map((m) =>
         m[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").toLowerCase().trim(),
       )
       .filter(Boolean);
-    if (skills.length) result.extractedSkills = skills;
+    if (items.length) result[fieldName] = items;
+  };
+
+  // Resume analysis + profile parse skill arrays
+  extractQuotedArray("extractedSkills");
+  extractQuotedArray("skills");
+
+  // Recover nested objects via balanced braces
+  const nestedObjRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*\{/g;
+  while ((match = nestedObjRe.exec(text)) !== null) {
+    const key = match[1];
+    if (result[key] && typeof result[key] === "object") continue;
+    const startIdx = match.index + match[0].length - 1;
+    const balanced = extractBalancedJson(text.slice(startIdx));
+    if (!balanced) continue;
+    const parsed = tryParseJson(balanced);
+    if (parsed && typeof parsed === "object") {
+      result[key] = parsed;
+    }
   }
 
   return Object.keys(result).length > 0 ? result : null;
