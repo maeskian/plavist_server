@@ -1,36 +1,34 @@
-import { Schema, model } from "mongoose";
+import { model, Schema } from "mongoose";
 import crypto from "crypto";
 
 const interviewSchema = new Schema(
   {
-    applicationId: {
-      type: Schema.Types.ObjectId,
-      ref: "Application",
-    },
-    jobId: {
-      type: Schema.Types.ObjectId,
-      ref: "Jobs",
-    },
-    companyId: {
-      type: Schema.Types.ObjectId,
-      ref: "Company",
-    },
-    candidateId: {
-      type: Schema.Types.ObjectId,
-      ref: "Candidate",
-    },
+    applicationId: { type: Schema.Types.ObjectId, ref: "Application" },
+    jobId: { type: Schema.Types.ObjectId, ref: "Jobs" },
+    companyId: { type: Schema.Types.ObjectId, ref: "Company" },
+    candidateId: { type: Schema.Types.ObjectId, ref: "Candidate" },
+
     candidateName: { type: String, required: true },
     candidateEmail: { type: String, required: true },
     candidatePhone: { type: String, required: true },
+
+    // Overall label for the interview — kept broad; the actual sequence of
+    // rounds (verbal / code_review / ds_algo / design) lives in roundsPlan
+    // below, since one interview can mix multiple round types.
     interviewType: {
       type: String,
-      enum: ["general", "skill_based", "job_specific"],
-      default: "job_specific",
+      enum: ["coding", "verbal"],
+      default: "coding",
     },
-    isPaidRetry: {
-      type: Boolean,
-      default: false,
+
+    // Server-defined plan of what rounds this interview will contain, in
+    // order. The session's `rounds` array gets built from this at start time.
+    // e.g. ["verbal", "code_review", "ds_algo"]
+    roundsPlan: {
+      type: [String],
+      default: ["verbal"],
     },
+
     token: {
       type: String,
       required: true,
@@ -42,6 +40,7 @@ const interviewSchema = new Schema(
       enum: ["pending", "in_progress", "completed", "analyzed"],
       default: "pending",
     },
+
     interviewVideoUrl: { type: String, default: null },
     scheduledAt: { type: Date, default: null },
     interviewNotes: { type: String, default: "" },
@@ -51,7 +50,6 @@ const interviewSchema = new Schema(
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
 
-    //For the Recruiter
     aiAnalysis: {
       overallScore: { type: Number, min: 0, max: 100, default: null },
       communicationScore: { type: Number, min: 0, max: 100, default: null },
@@ -66,10 +64,10 @@ const interviewSchema = new Schema(
         enum: ["strong_yes", "yes", "neutral", "no", "strong_no", null],
         default: null,
       },
+      feedback: { type: String, default: "" },
       analyzedAt: { type: Date, default: null },
     },
 
-    //For Candidate
     candidateMentorAnalysis: {
       status: {
         type: String,
@@ -77,20 +75,6 @@ const interviewSchema = new Schema(
         default: null,
       },
       generatedAt: { type: Date, default: null },
-      unlockPriceInr: { type: Number, default: null },
-      requiresPayment: { type: Boolean, default: false },
-      isUnlocked: { type: Boolean, default: false },
-      unlockedAt: { type: Date, default: null },
-      paymentId: {
-        type: Schema.Types.ObjectId,
-        ref: "Payment",
-        default: null,
-      },
-      hideOutcome: { type: Boolean, default: false },
-      preview: {
-        executiveSummary: { type: String, default: "" },
-        highlights: [String],
-      },
       report: {
         mentorLetter: { type: String, default: "" },
         overallScore: { type: Number, min: 0, max: 100, default: null },
@@ -101,11 +85,7 @@ const interviewSchema = new Schema(
           structure: { type: Number, default: null },
         },
         whatWentWell: [
-          {
-            title: String,
-            detail: String,
-            exampleFromInterview: String,
-          },
+          { title: String, detail: String, exampleFromInterview: String },
         ],
         areasToImprove: [
           {
@@ -123,13 +103,7 @@ const interviewSchema = new Schema(
             score: Number,
           },
         ],
-        actionPlan: [
-          {
-            priority: String,
-            task: String,
-            timeframe: String,
-          },
-        ],
+        actionPlan: [{ priority: String, task: String, timeframe: String }],
         learningResources: [
           {
             title: String,
@@ -143,22 +117,10 @@ const interviewSchema = new Schema(
         interviewTips: [String],
       },
     },
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // FIXED: Placed at the ROOT level of the schema where it belongs
-    // ─────────────────────────────────────────────────────────────────────────
-    cachedContext: {
-      candidateContext: {
-        skills: { type: [String], default: [] },
-        experienceLevel: { type: String, default: null },
-        workExperience: { type: Array, default: [] },
-        education: { type: Array, default: [] },
-      },
-      interviewSettings: { type: Object, default: null },
-    },
   },
   { timestamps: true, versionKey: false },
 );
 
 const Interview = model("Interview", interviewSchema);
+
 export default Interview;

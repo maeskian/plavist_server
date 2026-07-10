@@ -114,6 +114,7 @@ const applyToJob = async (req, res) => {
       coverLetter,
       jobId: existingJob._id,
       companyId: existingJob.companyId,
+      type: existingJob.type || "coding",
       status: "pending",
       analysisResume: "pending",
       extractedSkills: profileSkills,
@@ -171,7 +172,6 @@ const getApplicationReport = async (req, res) => {
 
     const interview = await Interview.findOne({
       applicationId: application._id,
-      interviewType: "job_specific",
     }).sort({ createdAt: -1 });
 
     let conversation = null;

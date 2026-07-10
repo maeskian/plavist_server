@@ -14,10 +14,6 @@ import {
   answerScoringQueue,
   emailQueue,
 } from "../../helpers/queues.js";
-import {
-  sendInterviewInviteEmail,
-  sendInterviewCompleteEmail,
-} from "../../services/mail.service.js";
 
 import InterviewConversation from "../../models/InterviewConversation.js";
 import {
@@ -39,6 +35,14 @@ const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
   ...(settings || {}),
 });
+
+const resolveInterviewTypeFromJobCategory = (jobCategory) =>
+  jobCategory === "design" ? "verbal" : "coding";
+
+const resolveRoundsPlan = (interviewType) =>
+  interviewType === "coding"
+    ? ["verbal", "code_review"]
+    : ["verbal"];
 
 //Controller for scheduling an interview
 const scheduleInterview = async (applicationId, options = {}) => {
@@ -76,6 +80,9 @@ const scheduleInterview = async (applicationId, options = {}) => {
     const aiSettings = await AiSettings.findOne({ companyId: job.companyId });
     const timeLimitMinutes = aiSettings?.interview?.timeLimitMinutes || 30;
 
+    const jobCategory = application.type || job.type || "coding";
+    const interviewType = resolveInterviewTypeFromJobCategory(jobCategory);
+
     application.status = "ai_interview_scheduled";
     await application.save();
 
@@ -87,7 +94,8 @@ const scheduleInterview = async (applicationId, options = {}) => {
       candidateName: application.applicantName,
       candidateEmail: application.applicantEmail,
       candidatePhone: application.applicantPhoneNumber || "",
-      interviewType: "job_specific",
+      interviewType,
+      roundsPlan: resolveRoundsPlan(interviewType),
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       interviewNotes: interviewNotes || "",
       timeLimitMinutes,
@@ -1173,9 +1181,7 @@ const submitCode = async (req, res) => {
 
     const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
     const results = await Promise.all(
-      (question.testCases ?? []).map((tc) =>
-        runTestCase(code, languageId, tc),
-      ),
+      (question.testCases ?? []).map((tc) => runTestCase(code, languageId, tc)),
     );
 
     const passedCount = results.filter((r) => r.passed).length;
