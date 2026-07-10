@@ -39,11 +39,6 @@ const getEffectiveInterviewSettings = (settings) => ({
 const resolveInterviewTypeFromJobCategory = (jobCategory) =>
   jobCategory === "design" ? "verbal" : "coding";
 
-const resolveRoundsPlan = (interviewType) =>
-  interviewType === "coding"
-    ? ["verbal", "code_review"]
-    : ["verbal"];
-
 //Controller for scheduling an interview
 const scheduleInterview = async (applicationId, options = {}) => {
   try {
@@ -95,7 +90,6 @@ const scheduleInterview = async (applicationId, options = {}) => {
       candidateEmail: application.applicantEmail,
       candidatePhone: application.applicantPhoneNumber || "",
       interviewType,
-      roundsPlan: resolveRoundsPlan(interviewType),
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       interviewNotes: interviewNotes || "",
       timeLimitMinutes,

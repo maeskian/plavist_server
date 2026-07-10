@@ -3,7 +3,6 @@ import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import {
   getAllInterviews,
-  getInterviewDetailsByToken,
   handleInterviewConversation,
   endInterview,
   generateTTSAudio,
@@ -16,6 +15,7 @@ import {
   submitCode,
 } from "./Interview.controllers.js";
 import upload, { videoUpload } from "../../middlewares/upload.middleware.js";
+import { getInterviewDetailsByToken } from "../NewInterview/NewInterview.controller.js";
 
 const router = Router();
 
@@ -46,19 +46,6 @@ router.get(
   verifyRole("admin", "candidate", "super-admin"),
   getInterviewById,
 );
-
-// DEPRECATED (Phase 1): platform-wide general/skill interviews were removed.
-// Candidates now apply directly once their profile is >= 90% complete.
-const goneInterviewFlow = (req, res) => {
-  res.status(410).json({
-    success: false,
-    message:
-      "This interview flow has been removed. Complete your profile to 90% and apply to jobs directly.",
-  });
-};
-
-router.post("/skill/start", verifyToken, goneInterviewFlow);
-router.post("/general/start", verifyToken, goneInterviewFlow);
 
 //This is for getting interview from token for candidate
 router.get(
@@ -96,6 +83,11 @@ router.post(
 
 // Code execution routes
 router.post("/code/run/:token", verifyToken, verifyRole("candidate"), runCode);
-router.post("/code/submit/:token", verifyToken, verifyRole("candidate"), submitCode);
+router.post(
+  "/code/submit/:token",
+  verifyToken,
+  verifyRole("candidate"),
+  submitCode,
+);
 
 export default router;

@@ -1,13 +1,15 @@
 import { Schema, model } from "mongoose";
 
 const DEFAULT_INTERVIEW_SETTINGS = {
-  maxQuestions: 5,
+  maxQuestions: 7,
+  verbalQuestionCount: 5,
+  codeReviewCount: 1,
   timeLimitMinutes: 30,
   difficulty: "mixed",
   behaviour: "professional and encouraging",
   customPrompt: "",
   followUpEnabled: true,
-  maxFollowUps: 1,
+  maxFollowUps: 2,
 };
 
 const DEFAULT_RESUME_ANALYSER_SETTINGS = {
@@ -49,6 +51,18 @@ const aiSettingsSchema = new Schema(
         default: DEFAULT_INTERVIEW_SETTINGS.maxQuestions,
         min: 1,
         max: 20,
+      },
+      verbalQuestionCount: {
+        type: Number,
+        default: DEFAULT_INTERVIEW_SETTINGS.verbalQuestionCount,
+        min: 1,
+        max: 20,
+      },
+      codeReviewCount: {
+        type: Number,
+        default: DEFAULT_INTERVIEW_SETTINGS.codeReviewCount,
+        min: 0,
+        max: 3,
       },
       timeLimitMinutes: {
         type: Number,
