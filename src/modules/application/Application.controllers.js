@@ -419,13 +419,8 @@ const shortlistApplication = async (req, res) => {
     const { applicationId } = req.params;
     const { scheduledAt, interviewNotes } = req.body;
 
-    const application = await Application.findByIdAndUpdate(
-      applicationId,
-      { status: "shortlisted" },
-      { new: true },
-    ).populate("jobId");
-
-    if (!application) {
+    const existing = await Application.findById(applicationId);
+    if (!existing) {
       return sendErrorRes(res, 404, null, "Application not found");
     }
 
@@ -433,6 +428,19 @@ const shortlistApplication = async (req, res) => {
       scheduledAt,
       interviewNotes,
     });
+
+    if (!scheduled?.success) {
+      return sendErrorRes(
+        res,
+        403,
+        { code: scheduled?.code || "INTERVIEW_SCHEDULE_FAILED" },
+        scheduled?.error || "Could not schedule AI interview",
+      );
+    }
+
+    const application = await Application.findById(applicationId).populate(
+      "jobId",
+    );
 
     sendSuccessRes(res, 200, "Application shortlisted", {
       application,

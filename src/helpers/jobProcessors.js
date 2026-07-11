@@ -24,6 +24,10 @@ import {
 } from "./mentorAnalysis.constants.js";
 import { emailQueue } from "./queues.js";
 import { sessionToConversationMessages } from "../utils/interviewSessionMessages.utils.js";
+import {
+  assertCanRunResumeAnalysis,
+  incrementResumeAnalysisUsage,
+} from "../services/subscription.service.js";
 
 /** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
 export async function deriveInterviewPassOutcome(interview) {
@@ -128,6 +132,17 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
       throw new Error(`Job not found for ID: ${jobId}`);
     }
 
+    const quotaCheck = await assertCanRunResumeAnalysis(existingJob.companyId);
+    if (!quotaCheck.allowed) {
+      console.warn(
+        `${logPrefix} — resume analysis quota exceeded for company ${existingJob.companyId}`,
+      );
+      await Application.findByIdAndUpdate(applicationId, {
+        $set: { analysisResume: "quota_exceeded" },
+      });
+      return;
+    }
+
     let extractedText = "";
     if (resume) {
       try {
@@ -217,6 +232,7 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
         "aiResumeToJobAnalysis.jobMatchScore": analysis.jobMatchScore ?? 0,
       },
     });
+    await incrementResumeAnalysisUsage(existingJob.companyId);
     console.log(
       `${logPrefix} — completed (${method}) scores: match=${analysis.jobMatchScore} ai=${analysis.aiScore}`,
     );

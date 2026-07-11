@@ -13,9 +13,14 @@ import {
 } from "../config/vertexModels.config.js";
 
 export const VERTEX_PROJECT =
-  process.env.GOOGLE_CLOUD_PROJECT || process.env.GCP_PROJECT || "plavist-mvp";
+  process.env.GCP_PROJECT_ID ||
+  process.env.GOOGLE_CLOUD_PROJECT ||
+  process.env.GCP_PROJECT ||
+  "plavist-mvp";
 export const VERTEX_LOCATION =
-  process.env.GOOGLE_CLOUD_LOCATION || "us-central1";
+  process.env.GCP_LOCATION ||
+  process.env.GOOGLE_CLOUD_LOCATION ||
+  "us-central1";
 
 export {
   VERTEX_FAST_MODEL,

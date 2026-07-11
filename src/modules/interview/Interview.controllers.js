@@ -28,6 +28,10 @@ import {
 import { parseInterviewState } from "../../utils/interviewState.utils.js";
 import Candidate from "../../models/Candidate.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
+import {
+  assertCanScheduleInterview,
+  incrementInterviewScheduledUsage,
+} from "../../services/subscription.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
 import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
 import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
@@ -69,6 +73,15 @@ const scheduleInterview = async (applicationId, options = {}) => {
         success: true,
         alreadyExists: true,
         interviewUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${existingInterview.token}`,
+      };
+    }
+
+    const quotaCheck = await assertCanScheduleInterview(job.companyId);
+    if (!quotaCheck.allowed) {
+      return {
+        success: false,
+        error: quotaCheck.message,
+        code: quotaCheck.code,
       };
     }
 
@@ -114,6 +127,8 @@ const scheduleInterview = async (applicationId, options = {}) => {
         `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
       );
     }
+
+    await incrementInterviewScheduledUsage(job.companyId);
 
     return {
       success: true,

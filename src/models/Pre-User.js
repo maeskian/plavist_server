@@ -1,5 +1,8 @@
 import { model, Schema } from "mongoose";
 
+/** Unverified signups auto-delete after 2 minutes. */
+export const PREUSER_TTL_SECONDS = 120;
+
 const PreUserSchema = new Schema({
   name: {
     type: String,
@@ -30,7 +33,7 @@ const PreUserSchema = new Schema({
   },
   role: {
     type: String,
-    enum: ["candidate", "recruiter", "admin"], // Added "recruiter" here
+    enum: ["candidate", "recruiter", "admin"],
     default: "candidate",
   },
   isEmailVerified: {
@@ -40,12 +43,14 @@ const PreUserSchema = new Schema({
   createdAt: {
     type: Date,
     default: Date.now,
-    expires: 1800,
   },
 });
 
-// FIXED SYNTAX ERROR: Added ".index" here
 PreUserSchema.index({ email: 1, role: 1 }, { unique: true });
+PreUserSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: PREUSER_TTL_SECONDS },
+);
 
 const PreUser = model("PreUser", PreUserSchema);
 export default PreUser;

@@ -3,7 +3,7 @@ import Razorpay from "razorpay";
 import {
   getRecruiterPlan,
   CANDIDATE_PAYMENTS,
-  getRazorpayPlanIdForRecruiter,
+  getRazorpayPlanIdForGrowth,
   RECRUITER_TRIAL_DAYS,
 } from "../config/subscriptionPlans.js";
 
@@ -123,18 +123,17 @@ export const createRazorpayCustomer = async ({ name, email, contact }) => {
 };
 
 /**
- * Create subscription with first charge delayed until after trial.
- * User completes mandate via Razorpay Checkout (subscription_id).
+ * Create Growth subscription; first charge delayed until after trial.
  */
-export const createRecruiterProSubscription = async ({
+export const createRecruiterGrowthSubscription = async ({
   companyId,
   userId,
   customerId,
 }) => {
-  const razorpayPlanId = getRazorpayPlanIdForRecruiter();
+  const razorpayPlanId = getRazorpayPlanIdForGrowth();
   if (!razorpayPlanId) {
     throw new Error(
-      "RAZORPAY_PLAN_RECRUITER_PRO is not configured. Create a plan in Razorpay Dashboard.",
+      "RAZORPAY_PLAN_RECRUITER_GROWTH is not configured. Create a ₹2999/mo plan in Razorpay and set the env var.",
     );
   }
 
@@ -148,8 +147,8 @@ export const createRecruiterProSubscription = async ({
     customer_notify: 1,
     start_at: startAt,
     notes: {
-      type: "recruiter_pro_subscription",
-      planId: "recruiter_pro",
+      type: "recruiter_growth_subscription",
+      planId: "recruiter_growth",
       companyId: companyId.toString(),
       userId: userId.toString(),
     },
@@ -161,6 +160,9 @@ export const createRecruiterProSubscription = async ({
 
   return razorpay.subscriptions.create(payload);
 };
+
+/** @deprecated alias */
+export const createRecruiterProSubscription = createRecruiterGrowthSubscription;
 
 export const cancelRazorpaySubscription = async (
   subscriptionId,

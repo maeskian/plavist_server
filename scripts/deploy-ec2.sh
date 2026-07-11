@@ -24,6 +24,7 @@ cleanup_docker_artifacts() {
 rollback() {
   echo "❌ Deployment failed - Rolling back to ${PREV_COMMIT}"
   git reset --hard "$PREV_COMMIT"
+  ln -sf .env.ec2 .env
   docker compose up -d --build
   echo "✅ Rolled back successfully"
 }
@@ -53,7 +54,7 @@ if [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
   FREE_MB="$(disk_free_mb)"
   echo "💾 Disk free after cleanup: ${FREE_MB}MB"
   if [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
-    echo "❌ Not enough disk space (${FREE_MB}MB free, need ${MIN_FREE_MB}MB). Resize the EBS volume."
+    echo "❌ Not enough disk space (${FREE_MB}MB free, need ${MIN_FREE_MB}MB)."
     exit 1
   fi
 fi
@@ -66,23 +67,30 @@ git fetch origin main
 git reset --hard origin/main
 git gc --prune=now 2>/dev/null || true
 
-echo "🔑 Setting up GCP key..."
+echo "🔑 Setting up GCP key (Vertex / live interview)..."
 mkdir -p gcp
 if [ -n "${GCP_SERVICE_ACCOUNT_JSON:-}" ]; then
   echo "$GCP_SERVICE_ACCOUNT_JSON" > gcp/plavist-backend-runner-key.json
   chmod 644 gcp/plavist-backend-runner-key.json
-  echo "✅ GCP key injected"
+  echo "✅ GCP key injected from GitHub secret"
 else
-  echo "⚠️  GCP_SERVICE_ACCOUNT_JSON not provided"
+  echo "⚠️  GCP_SERVICE_ACCOUNT_JSON not provided — using existing key file if present"
 fi
+bash scripts/ensure-gcp-key.sh
+
+# Host scripts read .env; Docker reads .env.ec2 — keep them the same
+ln -sf .env.ec2 .env
+
+echo "🔍 Validating environment..."
+bash scripts/validate-env-host.sh
 
 cleanup_docker_artifacts
 
-echo "🏗️  Building new image..."
+echo "🏗️  Building image..."
 docker compose build plavist-server
 
-echo "🚀 Starting new container..."
-if ! docker compose up -d --no-deps plavist-server; then
+echo "🚀 Starting Redis + server..."
+if ! docker compose up -d; then
   rollback
   exit 1
 fi

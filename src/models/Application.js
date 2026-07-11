@@ -80,7 +80,7 @@ const applicationSchema = new Schema(
     },
     analysisResume: {
       type: String,
-      enum: ["pending", "completed", "failed"],
+      enum: ["pending", "completed", "failed", "quota_exceeded"],
     },
     aiResumeToJobAnalysis: {
       aiScore: {

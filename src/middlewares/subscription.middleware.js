@@ -3,7 +3,7 @@ import { sendErrorRes } from "../utils/sendResponse.utils.js";
 import {
   assertCanPublishJob,
   assertCanViewApplication,
-  hasFeature,
+  assertCanScheduleInterview,
 } from "../services/subscription.service.js";
 
 const getCompanyForAdmin = async (userId) => {
@@ -46,13 +46,18 @@ export const requireAiJobInterviews = async (req, res, next) => {
       return sendErrorRes(res, 400, null, "Company not found");
     }
 
-    const allowed = await hasFeature(company._id, "aiJobInterviews");
-    if (!allowed) {
+    const check = await assertCanScheduleInterview(company._id);
+    if (!check.allowed) {
       return sendErrorRes(
         res,
         403,
-        { code: "PLAN_UPGRADE_REQUIRED", requiredPlan: "recruiter_pro" },
-        "AI job interviews require Plavist Pro. Start your free trial to unlock.",
+        {
+          code: check.code,
+          requiredPlan: check.requiredPlan || "recruiter_growth",
+          ...check,
+        },
+        check.message ||
+          "AI interview limit reached. Upgrade your plan to shortlist more candidates.",
       );
     }
 
