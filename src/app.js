@@ -4,7 +4,6 @@ import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import appRoutes from "./routes/index.js";
-import rateLimit from "express-rate-limit";
 
 const corsOrigins = [
   "http://localhost:3000",
@@ -97,10 +96,11 @@ app.get("/api/health/vertex", async (req, res) => {
       await import("./config/vertexModels.config.js");
 
     const started = Date.now();
+    // gemini-2.5 uses thinking tokens — keep budget high enough for a tiny JSON reply
     const ping = await geminiGenerateJson({
       model: VERTEX_FAST_MODEL,
-      userPrompt: 'Return {"ok":true}',
-      maxOutputTokens: 32,
+      userPrompt: 'Reply with only this JSON object and nothing else: {"ok":true}',
+      maxOutputTokens: 256,
       temperature: 0,
     });
     const latencyMs = Date.now() - started;
