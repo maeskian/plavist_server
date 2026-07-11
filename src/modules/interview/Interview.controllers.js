@@ -29,6 +29,7 @@ import { parseInterviewState } from "../../utils/interviewState.utils.js";
 import Candidate from "../../models/Candidate.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
+import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
 import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
 
 const getEffectiveInterviewSettings = (settings) => ({
@@ -1069,13 +1070,13 @@ const getInterviewById = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const conversation = await InterviewConversation.findOne({
-      interviewId: interview._id.toString(),
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
     });
 
     sendSuccessRes(res, 200, "Interview details fetched successfully", {
       interview,
-      conversation: conversation?.messages || [],
+      conversation: sessionToConversationMessages(session),
     });
   } catch (error) {
     console.error("Error in getInterviewById controller:", error);

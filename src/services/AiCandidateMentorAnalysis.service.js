@@ -7,6 +7,8 @@ const INTERVIEW_TYPE_LABELS = {
   general: "General Skills Interview",
   skill_based: "Skill Assessment Interview",
   job_specific: "Job Interview",
+  coding: "Coding Interview",
+  verbal: "Verbal Interview",
 };
 
 const buildTranscript = (messages) =>
@@ -106,35 +108,39 @@ export const getMentorAnalysisPolicy = ({
   passed,
   overallScore,
 }) => {
-  switch (interviewType) {
-    case "general":
-      return {
-        shouldGenerate: true,
-        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.general,
-        requiresPayment: false,
-        hideOutcome: false,
-        isUnlocked: true,
-      };
-    case "skill_based":
-      return {
-        shouldGenerate: true,
-        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.skill_based,
-        requiresPayment: true,
-        hideOutcome: false,
-        isUnlocked: false,
-      };
-    case "job_specific":
-      if (passed) {
-        return { shouldGenerate: false };
-      }
-      return {
-        shouldGenerate: true,
-        unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.job_specific,
-        requiresPayment: true,
-        hideOutcome: true,
-        isUnlocked: false,
-      };
-    default:
-      return { shouldGenerate: false };
+  // Always generate mentor feedback so candidates can improve.
+  const normalized =
+    interviewType === "skill_based"
+      ? "skill_based"
+      : interviewType === "general"
+        ? "general"
+        : "job_specific"; // coding | verbal | job_specific
+
+  if (normalized === "general") {
+    return {
+      shouldGenerate: true,
+      unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.general,
+      requiresPayment: false,
+      hideOutcome: false,
+      isUnlocked: true,
+    };
   }
+
+  if (normalized === "skill_based") {
+    return {
+      shouldGenerate: true,
+      unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.skill_based,
+      requiresPayment: true,
+      hideOutcome: false,
+      isUnlocked: false,
+    };
+  }
+
+  return {
+    shouldGenerate: true,
+    unlockPriceInr: MENTOR_UNLOCK_PRICES_INR.job_specific,
+    requiresPayment: true,
+    hideOutcome: !passed,
+    isUnlocked: false,
+  };
 };

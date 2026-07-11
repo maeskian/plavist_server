@@ -12,6 +12,10 @@ import {
   sendSuccessRes,
 } from "../../utils/sendResponse.utils.js";
 import { getQuestionFocusHint } from "../../config/interviewPrompts.config.js";
+import {
+  answerScoringQueue,
+  finalAnalysisQueue,
+} from "../../helpers/queues.js";
 
 const LOG = "[NewInterview]";
 
@@ -366,7 +370,11 @@ const advanceSession = async (
     return { round, isFirstAsk: true, done: false };
   }
 
-  round.turns.push({ role: "candidate", text: candidateText });
+  round.turns.push({
+    role: "candidate",
+    text: candidateText,
+    isFollowUp: round.followUpsUsed > 0,
+  });
 
   //This line checks if the candidate can follow up by checking if the number of follow ups used is less than the maximum number of follow ups
   const canFollowUp = round.followUpsUsed < round.maxFollowUps;
@@ -388,6 +396,7 @@ const advanceSession = async (
         topic,
       ),
       done: false,
+      aiIsFollowUp: true,
     };
   }
 
@@ -443,6 +452,15 @@ const handleInterviewSession = async (ws, req) => {
   let candidateBuffer = "";
   let aiBuffer = "";
   let turnBusy = false;
+  let pendingAiFollowUp = false;
+
+  // Mark interview started so POST /end can complete and queue analysis
+  const interviewDoc = await Interview.findById(context.interviewId);
+  if (interviewDoc && interviewDoc.status === "pending") {
+    interviewDoc.status = "in_progress";
+    interviewDoc.startedAt = new Date();
+    await interviewDoc.save();
+  }
 
   //This line sends a directive to the Gemini session
   const sendDirective = (text) => {
@@ -521,12 +539,23 @@ const handleInterviewSession = async (ws, req) => {
           if (sc.turnComplete) {
             sendToClient({ event: "transcript-turn-complete" });
 
-            //This line trims the candidate buffer and assigns it to candidateText
             const candidateText = candidateBuffer.trim();
-            //This line clears the candidate buffer
+            const aiText = aiBuffer.trim();
             candidateBuffer = "";
-            //This line clears the AI buffer
             aiBuffer = "";
+
+            // Save AI outscript the same way the frontend shows it
+            const round = session.rounds[session.currentRoundIndex];
+            if (round && aiText) {
+              round.turns.push({
+                role: "ai",
+                text: aiText,
+                isFollowUp: pendingAiFollowUp,
+              });
+              pendingAiFollowUp = false;
+              await session.save();
+            }
+
             if (!candidateText) {
               return;
             }
@@ -558,9 +587,28 @@ const handleInterviewSession = async (ws, req) => {
                   sendDirective,
                 );
               } else if (result.directive) {
+                if (result.aiIsFollowUp) pendingAiFollowUp = true;
                 sendDirective(result.directive);
                 if (result.done) {
                   sendToClient({ event: "prompt-end" });
+                  const interview = await Interview.findById(
+                    context.interviewId,
+                  );
+                  if (
+                    interview &&
+                    (interview.status === "in_progress" ||
+                      interview.status === "pending")
+                  ) {
+                    interview.status = "completed";
+                    interview.completedAt = new Date();
+                    await interview.save();
+                    await answerScoringQueue.add("generate-answers-score", {
+                      interviewId: interview._id.toString(),
+                    });
+                    await finalAnalysisQueue.add("generate-final-analysis", {
+                      interviewId: interview._id.toString(),
+                    });
+                  }
                 }
               }
             } catch (err) {

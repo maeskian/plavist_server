@@ -20,6 +20,12 @@ const turnSchema = new Schema(
     role: { type: String, enum: ["candidate", "ai"], required: true },
     text: { type: String, required: true },
     isFollowUp: { type: Boolean, default: false },
+    evaluation: {
+      relevance: { type: Number },
+      depth: { type: Number },
+      clarity: { type: Number },
+      overall: { type: Number },
+    },
   },
   { timestamps: true, _id: false },
 );

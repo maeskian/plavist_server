@@ -28,9 +28,11 @@ const ANALYSIS_UNLOCK_BY_TYPE = {
 /** Razorpay payment metadata for mentor analysis unlock by interview type. */
 export function getAnalysisUnlockMeta(interviewType) {
   const key =
-    interviewType === "skill_based" || interviewType === "job_specific"
-      ? interviewType
-      : "general";
+    interviewType === "skill_based"
+      ? "skill_based"
+      : interviewType === "general"
+        ? "general"
+        : "job_specific"; // coding | verbal | job_specific
   return {
     ...ANALYSIS_UNLOCK_BY_TYPE[key],
     priceInr: MENTOR_UNLOCK_PRICES_INR[key],
