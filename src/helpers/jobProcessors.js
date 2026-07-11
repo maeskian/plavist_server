@@ -4,7 +4,7 @@ import { withTimeout } from "../utils/asyncTimeout.utils.js";
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
 import AiSettings from "../models/AiSettings.js";
-import InterviewConversation from "../models/InterviewConversation.js";
+import InterviewSession from "../models/InterviewSession.js";
 import { aiResumeAnalysis } from "../services/AiResumeAnalyser.js";
 import {
   generateConversationAnalysis,
@@ -23,6 +23,11 @@ import {
   JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
 import { emailQueue } from "./queues.js";
+import { sessionToConversationMessages } from "../utils/interviewSessionMessages.utils.js";
+import {
+  assertCanRunResumeAnalysis,
+  incrementResumeAnalysisUsage,
+} from "../services/subscription.service.js";
 
 /** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
 export async function deriveInterviewPassOutcome(interview) {
@@ -43,18 +48,16 @@ export async function deriveInterviewPassOutcome(interview) {
     };
   }
 
-  if (interview.interviewType === "job_specific") {
-    let resumeMatch = 0;
-    if (interview.applicationId) {
-      const application = await Application.findById(interview.applicationId);
-      resumeMatch = application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
-    }
-    const passed =
-      overallScore >= JOB_PASS_SCORE && resumeMatch >= JOB_PASS_RESUME_MATCH;
-    return { passed, overallScore };
+  // coding | verbal | job_specific
+  let resumeMatch = 0;
+  if (interview.applicationId) {
+    const application = await Application.findById(interview.applicationId);
+    resumeMatch = application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
   }
-
-  return { passed: false, overallScore };
+  const passed = interview.applicationId
+    ? overallScore >= JOB_PASS_SCORE && resumeMatch >= JOB_PASS_RESUME_MATCH
+    : overallScore >= JOB_PASS_SCORE;
+  return { passed, overallScore };
 }
 
 /**
@@ -127,6 +130,17 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     const existingJob = await Jobs.findById(jobId);
     if (!existingJob) {
       throw new Error(`Job not found for ID: ${jobId}`);
+    }
+
+    const quotaCheck = await assertCanRunResumeAnalysis(existingJob.companyId);
+    if (!quotaCheck.allowed) {
+      console.warn(
+        `${logPrefix} — resume analysis quota exceeded for company ${existingJob.companyId}`,
+      );
+      await Application.findByIdAndUpdate(applicationId, {
+        $set: { analysisResume: "quota_exceeded" },
+      });
+      return;
     }
 
     let extractedText = "";
@@ -218,6 +232,7 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
         "aiResumeToJobAnalysis.jobMatchScore": analysis.jobMatchScore ?? 0,
       },
     });
+    await incrementResumeAnalysisUsage(existingJob.companyId);
     console.log(
       `${logPrefix} — completed (${method}) scores: match=${analysis.jobMatchScore} ai=${analysis.aiScore}`,
     );
@@ -289,16 +304,17 @@ export async function processFinalAnalysis({ interviewId }) {
       return;
     }
 
-    const conversation = await InterviewConversation.findOne({ interviewId });
-    if (!conversation?.messages?.length) {
+    const session = await InterviewSession.findOne({ interviewId });
+    const messages = sessionToConversationMessages(session);
+    if (!messages.length) {
       console.error(
-        `[JobProcessor] No conversation for interview: ${interviewId}`,
+        `[JobProcessor] No session turns for interview: ${interviewId}`,
       );
       return;
     }
 
     let aiSettings = null;
-    if (interview.interviewType === "job_specific" && interview.companyId) {
+    if (interview.companyId) {
       const companyId = interview.companyId._id || interview.companyId;
       aiSettings = await AiSettings.findOne({ companyId });
     }
@@ -308,8 +324,10 @@ export async function processFinalAnalysis({ interviewId }) {
       candidateName: interview.candidateName,
       jobTitle: job.title || "Interview",
       experienceLevel: job.experienceLevel || null,
-      messages: conversation.messages,
+      messages,
       settings: aiSettings?.finalAnalyser || null,
+      skills: Array.isArray(job.skills) ? job.skills : [],
+      jobDescription: job.description || "",
     });
 
     interview.aiAnalysis = {
@@ -322,46 +340,31 @@ export async function processFinalAnalysis({ interviewId }) {
       greenFlags: analysisData.greenFlags || [],
       redFlags: analysisData.redFlags || [],
       recommendation: analysisData.recommendation,
+      feedback: analysisData.feedback || "",
       analyzedAt: new Date(),
     };
     interview.status = "analyzed";
     await interview.save();
 
-    // LEGACY general/skill interviews: analysis stays on the Interview
-    // document (historical record) but no candidate status/score updates —
-    // these flows were removed in Phase 1.
-    if (interview.interviewType === "general") {
-      const score = analysisData.overallScore || 0;
-      await enqueueCandidateMentorAnalysis({
-        interviewId: interview._id.toString(),
-        interviewType: "general",
-        passed: score >= GENERAL_PASS_SCORE,
-        overallScore: score,
-      });
-      return;
-    }
+    const overallScore = analysisData.overallScore || 0;
+    let passed = false;
 
-    if (interview.interviewType === "skill_based") {
+    if (interview.interviewType === "general") {
+      passed = overallScore >= GENERAL_PASS_SCORE;
+    } else if (interview.interviewType === "skill_based") {
       const techScore =
         analysisData.technicalScore ?? analysisData.overallScore ?? 0;
-      await enqueueCandidateMentorAnalysis({
-        interviewId: interview._id.toString(),
-        interviewType: "skill_based",
-        passed: techScore >= SKILL_PASS_TECH_SCORE,
-        overallScore: techScore,
-      });
-      return;
-    }
-
-    if (interview.interviewType === "job_specific") {
+      passed = techScore >= SKILL_PASS_TECH_SCORE;
+    } else {
+      // coding | verbal | job_specific
       const application = interview.applicationId
         ? await Application.findById(interview.applicationId)
         : null;
       const resumeMatch =
         application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
-      const passed =
-        (analysisData.overallScore || 0) >= JOB_PASS_SCORE &&
-        resumeMatch >= JOB_PASS_RESUME_MATCH;
+      passed =
+        overallScore >= JOB_PASS_SCORE &&
+        (application ? resumeMatch >= JOB_PASS_RESUME_MATCH : true);
 
       if (application) {
         await Application.findByIdAndUpdate(interview.applicationId, {
@@ -382,19 +385,21 @@ export async function processFinalAnalysis({ interviewId }) {
         await handleJobInterviewDecision({
           applicationId: interview.applicationId,
           interviewId: interview._id,
-          overallScore: analysisData.overallScore || 0,
+          overallScore,
           summary: analysisData.summary,
         });
       }
-
-      await enqueueCandidateMentorAnalysis({
-        interviewId: interview._id.toString(),
-        interviewType: "job_specific",
-        passed,
-        overallScore: analysisData.overallScore || 0,
-      });
-      return;
     }
+
+    await enqueueCandidateMentorAnalysis({
+      interviewId: interview._id.toString(),
+      interviewType: interview.interviewType,
+      passed,
+      overallScore:
+        interview.interviewType === "skill_based"
+          ? (analysisData.technicalScore ?? overallScore)
+          : overallScore,
+    });
   } catch (error) {
     console.error("[JobProcessor] Final analysis error:", error);
   }
@@ -472,9 +477,10 @@ export async function processCandidateMentorAnalysis({
       $set: { "candidateMentorAnalysis.status": "processing" },
     });
 
-    const conversation = await InterviewConversation.findOne({ interviewId });
-    if (!conversation?.messages?.length) {
-      throw new Error("No conversation messages for mentor analysis");
+    const session = await InterviewSession.findOne({ interviewId });
+    const messages = sessionToConversationMessages(session);
+    if (!messages.length) {
+      throw new Error("No session turns for mentor analysis");
     }
 
     const job = interview.jobId || {};
@@ -492,16 +498,16 @@ export async function processCandidateMentorAnalysis({
             ? "Skill Assessment Interview"
             : job.title || "Job Interview",
       skills,
-      messages: conversation.messages,
+      messages,
       hideOutcome: policy.hideOutcome,
     });
 
     const jobTitle =
-      interview.interviewType === "job_specific"
-        ? job.title || "Job Interview"
+      interview.interviewType === "general"
+        ? "General Skills Interview"
         : interview.interviewType === "skill_based"
           ? "Skill Assessment Interview"
-          : "General Skills Interview";
+          : job.title || "Job Interview";
 
     await Interview.findByIdAndUpdate(interviewId, {
       $set: {
@@ -555,40 +561,42 @@ export async function processScoringAnalysis({ interviewId }) {
   try {
     console.log(`[AnswerScoring] Starting for interview: ${interviewId}`);
 
-    // Load both documents
-    const [conversation, interview] = await Promise.all([
-      InterviewConversation.findOne({ interviewId }),
+    const [session, interview] = await Promise.all([
+      InterviewSession.findOne({ interviewId }),
       Interview.findById(interviewId),
     ]);
 
-    if (!conversation || !conversation.messages?.length) {
+    const turns = [];
+    for (const round of session?.rounds || []) {
+      for (const turn of round.turns || []) {
+        turns.push(turn);
+      }
+    }
+
+    if (!turns.length) {
       console.log(
-        `[AnswerScoring] No conversation found or no messages for ${interviewId}`,
+        `[AnswerScoring] No session turns found for ${interviewId}`,
       );
       return false;
     }
 
-    const messages = conversation.messages;
     let scoredCount = 0;
 
-    // Process messages in order
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
+    for (let i = 0; i < turns.length; i++) {
+      const msg = turns[i];
 
-      // Look for candidate answer followed by AI message (where we store evaluation)
       if (
         msg.role === "candidate" &&
-        i + 1 < messages.length &&
-        messages[i + 1].role === "ai"
+        i + 1 < turns.length &&
+        turns[i + 1].role === "ai"
       ) {
-        const candidateAnswer = msg.content?.trim();
-        const aiMessage = messages[i + 1]; // This is where we attach evaluation
+        const candidateAnswer = msg.text?.trim();
+        const aiMessage = turns[i + 1];
 
-        // Find the last AI question before this answer
         let lastQuestion = "";
         for (let j = i - 1; j >= 0; j--) {
-          if (messages[j].role === "ai" && messages[j].type === "question") {
-            lastQuestion = messages[j].content;
+          if (turns[j].role === "ai" && !turns[j].isFollowUp) {
+            lastQuestion = turns[j].text;
             break;
           }
         }
@@ -597,27 +605,25 @@ export async function processScoringAnalysis({ interviewId }) {
           continue;
         }
 
-        // Score it (reuses your existing logic)
         const evaluation = await scoreCandidateAnswer({
           lastQuestion,
           candidateAnswer,
           interviewType: interview?.interviewType || "job_specific",
         });
 
-        // Attach evaluation to the AI message that follows the answer
-        aiMessage.evaluation = evaluation;
-        scoredCount++;
+        if (evaluation) {
+          aiMessage.evaluation = evaluation;
+          scoredCount++;
+        }
 
         console.log(
-          `[AnswerScoring] Scored Q&A #${scoredCount} | Overall: ${evaluation.overall}`,
+          `[AnswerScoring] Scored Q&A #${scoredCount} | Overall: ${evaluation?.overall}`,
         );
       }
     }
 
-    // Save back to DB
-    await conversation.save();
+    await session.save();
 
-    // Optional: Mark on main Interview document
     await Interview.updateOne(
       { _id: interviewId },
       {

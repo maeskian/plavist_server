@@ -65,38 +65,24 @@ Focus on fit, relevant experience, and how they would perform in this role.`,
 };
 
 /** Suggested thematic focus per question slot to reduce overlap */
-export const getQuestionFocusHint = (
-  interviewType,
-  questionNumber,
-  maxQuestions = 5,
-) => {
-  const generalFocus = [
-    "Motivation and career direction — why they do what they do, with a concrete example",
-    "Ownership and initiative — a time they went beyond assigned work",
-    "Collaboration or conflict — working with others under pressure",
-    "Learning and adaptability — picking up something new quickly",
-    "Judgment under pressure — prioritization, deadlines, or recovering from mistakes",
-  ];
-
-  const skillFocus = [
-    "Strongest relevant project — architecture, your role, and outcome",
-    "Technical problem-solving — a hard bug or system issue and how they solved it",
-    "Trade-offs and decisions — quality vs speed, technical debt, or design choices",
-    "Depth in a core skill — demonstrate hands-on expertise",
-    "Growth and standards — how they stay sharp and improve their craft",
-  ];
-
+export const getQuestionFocusHint = (questionNumber, maxQuestions = 5) => {
   const jobFocus = [
     "Role fit and motivation — why this role and what they'd deliver early",
     "Most relevant past project for this job",
     "Technical challenge aligned with job requirements",
     "Collaboration and communication in a team like this one",
     "Forward-looking — how they'd approach a key responsibility in this role",
+    "Growth and standards — how they stay sharp and improve their craft",
+    "Depth in a core skill — demonstrate hands-on expertise",
+    "Trade-offs and decisions — quality vs speed, technical debt, or design choices",
+    "Technical problem-solving — a hard bug or system issue and how they solved it",
+    "Strongest relevant project for this job — architecture, your role, and outcome",
+    "Collaboration or conflict — working with others under pressure",
+    "Learning and adaptability — picking up something new quickly",
+    "Judgment under pressure — prioritization, deadlines, or recovering from mistakes",
   ];
 
   const idx = Math.min(Math.max(questionNumber - 1, 0), maxQuestions - 1);
-  if (interviewType === "general") return generalFocus[idx] || generalFocus[0];
-  if (interviewType === "skill_based") return skillFocus[idx] || skillFocus[0];
   return jobFocus[idx] || jobFocus[0];
 };
 

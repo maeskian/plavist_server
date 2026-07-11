@@ -1,19 +1,47 @@
 version: "3.9"
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: plavist-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save 60 1000
+    volumes:
+      - redis-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   plavist-server:
     build: .
     container_name: plavist-server
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     env_file:
       - .env.ec2
     environment:
       NODE_ENV: production
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/plavist-backend-runner-key.json
     volumes:
       - ./gcp:/app/gcp:ro
     ports:
       - "8001:8001"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test:
         [
@@ -28,3 +56,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+volumes:
+  redis-data:

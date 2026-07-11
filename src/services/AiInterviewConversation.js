@@ -607,6 +607,8 @@ export const generateConversationAnalysis = async ({
   experienceLevel,
   messages,
   settings,
+  skills = [],
+  jobDescription = "",
 }) => {
   const transcript = messages
     .map(
@@ -614,23 +616,83 @@ export const generateConversationAnalysis = async ({
     )
     .join("\n\n");
 
-  const prompt = `You are an expert career mentor. Analyze this interview:
+  const skillsHint = Array.isArray(skills) && skills.length
+    ? `Required skills: ${skills.join(", ")}`
+    : "";
+  const levelHint = experienceLevel
+    ? `Experience level: ${experienceLevel}`
+    : "";
+  const focusHint = settings?.focusAreas
+    ? `Focus areas: ${JSON.stringify(settings.focusAreas)}`
+    : "";
+
+  const prompt = `You are a senior technical recruiter writing a hiring recommendation for a hiring manager.
 
 Candidate: ${candidateName}
-Role: ${jobTitle || "General Interview"}
+Role: ${jobTitle || "Interview"}
+${levelHint}
+${skillsHint}
+${jobDescription ? `Job description: ${jobDescription}` : ""}
+${focusHint}
 
-TRANSCRIPT:
+FULL INTERVIEW TRANSCRIPT:
 ${transcript}
 
-Return detailed mentor-style feedback in valid JSON only.`;
+Evaluate the candidate for THIS role. Be specific — cite what they said. Empty arrays are not allowed when there is evidence in the transcript.
+
+Return ONLY valid JSON with this exact shape:
+{
+  "overallScore": number 0-100,
+  "communicationScore": number 0-100,
+  "technicalScore": number 0-100,
+  "matchScore": number 0-100,
+  "summary": "3-5 sentence hiring summary for the recruiter",
+  "strengths": ["at least 2 concrete strengths from the interview"],
+  "weaknesses": ["at least 2 concrete weaknesses or gaps"],
+  "greenFlags": ["positive hiring signals observed"],
+  "redFlags": ["risks, evasiveness, lack of depth, jailbreak attempts, etc. — empty array only if none"],
+  "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no",
+  "feedback": "1 short paragraph the recruiter can share internally"
+}
+
+Scoring guide:
+- 80-100: clear hire / strong_yes
+- 65-79: lean hire / yes
+- 50-64: mixed / neutral
+- 35-49: lean no / no
+- 0-34: clear no / strong_no`;
 
   const response = await interviewGeminiChat({
     response_format: { type: "json_object" },
-    messages: [{ role: "user", content: prompt }],
-    temperature: 0.3,
+    messages: [
+      { role: "system", content: JSON_ONLY_SYSTEM_INSTRUCTION },
+      { role: "user", content: prompt },
+    ],
+    temperature: 0.25,
     max_tokens: 4096,
     model: VERTEX_ANALYSIS_MODEL,
   });
 
-  return safeJsonParse(response.choices[0].message.content);
+  const data = safeJsonParse(response.choices[0].message.content) || {};
+  const clamp = (n, fallback = 0) =>
+    Math.min(100, Math.max(0, Number(n) ?? fallback));
+
+  const allowedRec = ["strong_yes", "yes", "neutral", "no", "strong_no"];
+  const recommendation = allowedRec.includes(data.recommendation)
+    ? data.recommendation
+    : "neutral";
+
+  return {
+    overallScore: clamp(data.overallScore, 0),
+    communicationScore: clamp(data.communicationScore, 0),
+    technicalScore: clamp(data.technicalScore, 0),
+    matchScore: clamp(data.matchScore, data.overallScore ?? 0),
+    summary: data.summary || "",
+    strengths: Array.isArray(data.strengths) ? data.strengths : [],
+    weaknesses: Array.isArray(data.weaknesses) ? data.weaknesses : [],
+    greenFlags: Array.isArray(data.greenFlags) ? data.greenFlags : [],
+    redFlags: Array.isArray(data.redFlags) ? data.redFlags : [],
+    recommendation,
+    feedback: data.feedback || "",
+  };
 };

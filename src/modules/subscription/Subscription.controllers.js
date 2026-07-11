@@ -16,7 +16,7 @@ import {
 } from "../../services/subscription.service.js";
 import {
   createRazorpayCustomer,
-  createRecruiterProSubscription,
+  createRecruiterGrowthSubscription,
   cancelRazorpaySubscription,
   fetchRazorpaySubscription,
   getRazorpayKeyId,
@@ -26,6 +26,7 @@ import {
 import {
   getRecruiterPlan,
   PAID_RECRUITER_PLAN_IDS,
+  normalizePlanId,
 } from "../../config/subscriptionPlans.js";
 
 export const getPlans = async (req, res) => {
@@ -70,16 +71,17 @@ export const startTrialSubscription = async (req, res) => {
     }
 
     const existing = await ensureCompanySubscription(company._id, req.user.id);
+    const normalizedPlan = normalizePlanId(existing.planId);
     if (
       existing.status === "trialing" ||
       (existing.status === "active" &&
-        existing.planId === "recruiter_pro")
+        PAID_RECRUITER_PLAN_IDS.includes(normalizedPlan))
     ) {
       return sendErrorRes(
         res,
         400,
         null,
-        "You already have an active Plavist Pro subscription or trial.",
+        "You already have an active paid subscription or trial.",
       );
     }
 
@@ -97,7 +99,7 @@ export const startTrialSubscription = async (req, res) => {
       await existing.save();
     }
 
-    const rzSub = await createRecruiterProSubscription({
+    const rzSub = await createRecruiterGrowthSubscription({
       companyId: company._id,
       userId: req.user.id,
       customerId,
@@ -107,13 +109,13 @@ export const startTrialSubscription = async (req, res) => {
     existing.status = "pending";
     await existing.save();
 
-    const plan = getRecruiterPlan("recruiter_pro");
+    const plan = getRecruiterPlan("recruiter_growth");
 
     await Payment.create({
       userId: req.user.id,
       companyId: company._id,
       type: "subscription_upgrade",
-      planId: "recruiter_pro",
+      planId: "recruiter_growth",
       amountPaise: 0,
       razorpayOrderId: `sub_${rzSub.id}`,
       metadata: {
@@ -125,7 +127,7 @@ export const startTrialSubscription = async (req, res) => {
     return sendSuccessRes(res, 201, "Subscription created — complete checkout", {
       subscriptionId: rzSub.id,
       keyId: getRazorpayKeyId(),
-      planId: "recruiter_pro",
+      planId: "recruiter_growth",
       planName: plan.name,
       priceInr: plan.priceInr,
       trialDays: plan.trialDays,
@@ -189,7 +191,7 @@ export const verifySubscriptionCheckout = async (req, res) => {
       razorpayCustomerId: rzSub.customer_id,
     });
 
-    const plan = getRecruiterPlan("recruiter_pro");
+    const plan = getRecruiterPlan("recruiter_growth");
 
     return sendSuccessRes(res, 200, "Trial started", {
       subscription: sub,
@@ -197,7 +199,7 @@ export const verifySubscriptionCheckout = async (req, res) => {
       invoice: {
         invoiceNumber: `PLV-${Date.now()}`,
         amountInr: 0,
-        description: "Plavist Pro — 14-day free trial (no charge today)",
+        description: "Growth plan — 14-day free trial (no charge today)",
         paidAt: new Date().toISOString(),
         razorpaySubscriptionId: razorpay_subscription_id,
         razorpayPaymentId: razorpay_payment_id || null,

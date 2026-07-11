@@ -50,6 +50,7 @@ Return ONLY valid JSON with this exact structure:
   "mode": "remote" | "hybrid" | "onsite",
   "workType": "full-time" | "part-time" | "contract" | "freelance",
   "experienceLevel": "internship" | "entry-level" | "associate" | "mid-level" | "senior-level",
+  "type": "coding" | "design",
   "applicationDeadline": "YYYY-MM-DD",
   "location": {
     "address": "string",
@@ -67,6 +68,7 @@ Rules:
 - Respect all user overrides exactly.
 - For Indian jobs: salary in LPA (e.g. 15, 25, 45).
 - For International jobs: salary in USD (e.g. 85000, 135000).
+- type must be "coding" for engineering/developer/QA/data roles, or "design" for UI/UX/product design/visual design roles.
 - Skills should be lowercase, realistic, and relevant.
 - Make description engaging and professional.
 - Set applicationDeadline to 10-14 days from today unless overridden.
@@ -84,6 +86,10 @@ Rules:
         aiData[key] = overrides[key];
       }
     });
+
+    if (!["coding", "design"].includes(aiData.type)) {
+      aiData.type = "coding";
+    }
 
     return aiData;
   } catch (error) {

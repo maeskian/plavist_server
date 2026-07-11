@@ -15,7 +15,14 @@ const companySubscriptionSchema = new Schema(
     },
     planId: {
       type: String,
-      enum: ["starter", "recruiter_pro", "premium", "growth", "scale"],
+      enum: [
+        "starter",
+        "recruiter_growth",
+        "recruiter_pro",
+        "premium",
+        "growth",
+        "scale",
+      ],
       default: "starter",
     },
     status: {
@@ -41,6 +48,8 @@ const companySubscriptionSchema = new Schema(
     cancelAtPeriodEnd: { type: Boolean, default: false },
     usage: {
       applicationsThisMonth: { type: Number, default: 0 },
+      resumeAnalysesThisMonth: { type: Number, default: 0 },
+      aiInterviewsScheduledThisMonth: { type: Number, default: 0 },
       usageMonthKey: { type: String, default: "" },
     },
     lastPayment: {

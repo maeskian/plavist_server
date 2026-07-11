@@ -14,10 +14,6 @@ import {
   answerScoringQueue,
   emailQueue,
 } from "../../helpers/queues.js";
-import {
-  sendInterviewInviteEmail,
-  sendInterviewCompleteEmail,
-} from "../../services/mail.service.js";
 
 import InterviewConversation from "../../models/InterviewConversation.js";
 import {
@@ -32,13 +28,21 @@ import {
 import { parseInterviewState } from "../../utils/interviewState.utils.js";
 import Candidate from "../../models/Candidate.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
+import {
+  assertCanScheduleInterview,
+  incrementInterviewScheduledUsage,
+} from "../../services/subscription.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
+import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
 import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
 
 const getEffectiveInterviewSettings = (settings) => ({
   ...DEFAULT_INTERVIEW_SETTINGS,
   ...(settings || {}),
 });
+
+const resolveInterviewTypeFromJobCategory = (jobCategory) =>
+  jobCategory === "design" ? "verbal" : "coding";
 
 //Controller for scheduling an interview
 const scheduleInterview = async (applicationId, options = {}) => {
@@ -72,9 +76,21 @@ const scheduleInterview = async (applicationId, options = {}) => {
       };
     }
 
+    const quotaCheck = await assertCanScheduleInterview(job.companyId);
+    if (!quotaCheck.allowed) {
+      return {
+        success: false,
+        error: quotaCheck.message,
+        code: quotaCheck.code,
+      };
+    }
+
     // Load AI settings for this company (if any)
     const aiSettings = await AiSettings.findOne({ companyId: job.companyId });
     const timeLimitMinutes = aiSettings?.interview?.timeLimitMinutes || 30;
+
+    const jobCategory = application.type || job.type || "coding";
+    const interviewType = resolveInterviewTypeFromJobCategory(jobCategory);
 
     application.status = "ai_interview_scheduled";
     await application.save();
@@ -87,7 +103,7 @@ const scheduleInterview = async (applicationId, options = {}) => {
       candidateName: application.applicantName,
       candidateEmail: application.applicantEmail,
       candidatePhone: application.applicantPhoneNumber || "",
-      interviewType: "job_specific",
+      interviewType,
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       interviewNotes: interviewNotes || "",
       timeLimitMinutes,
@@ -111,6 +127,8 @@ const scheduleInterview = async (applicationId, options = {}) => {
         `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
       );
     }
+
+    await incrementInterviewScheduledUsage(job.companyId);
 
     return {
       success: true,
@@ -1067,13 +1085,13 @@ const getInterviewById = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const conversation = await InterviewConversation.findOne({
-      interviewId: interview._id.toString(),
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
     });
 
     sendSuccessRes(res, 200, "Interview details fetched successfully", {
       interview,
-      conversation: conversation?.messages || [],
+      conversation: sessionToConversationMessages(session),
     });
   } catch (error) {
     console.error("Error in getInterviewById controller:", error);
@@ -1173,9 +1191,7 @@ const submitCode = async (req, res) => {
 
     const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
     const results = await Promise.all(
-      (question.testCases ?? []).map((tc) =>
-        runTestCase(code, languageId, tc),
-      ),
+      (question.testCases ?? []).map((tc) => runTestCase(code, languageId, tc)),
     );
 
     const passedCount = results.filter((r) => r.passed).length;

@@ -74,6 +74,7 @@ const createJob = async (req, res) => {
       disclosed,
       equity,
       status,
+      type,
     } = req.body;
 
     const jobStatus = status || "draft";
@@ -150,6 +151,7 @@ const createJob = async (req, res) => {
       companyId: existingCompany._id,
       description,
       jobType,
+      type: ["coding", "design"].includes(type) ? type : "coding",
       mode: mode || "remote",
       workType: workType || "full-time",
       experienceLevel: experienceLevel || "mid-level",
@@ -272,6 +274,7 @@ const createJobWithAI = async (req, res) => {
       mode: aiJob.mode,
       workType: aiJob.workType,
       jobType,
+      type: ["coding", "design"].includes(aiJob.type) ? aiJob.type : "coding",
       experienceLevel: aiJob.experienceLevel,
       applicationDeadline: aiJob.applicationDeadline
         ? new Date(aiJob.applicationDeadline)

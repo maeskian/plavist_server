@@ -114,6 +114,7 @@ const applyToJob = async (req, res) => {
       coverLetter,
       jobId: existingJob._id,
       companyId: existingJob.companyId,
+      type: existingJob.type || "coding",
       status: "pending",
       analysisResume: "pending",
       extractedSkills: profileSkills,
@@ -171,7 +172,6 @@ const getApplicationReport = async (req, res) => {
 
     const interview = await Interview.findOne({
       applicationId: application._id,
-      interviewType: "job_specific",
     }).sort({ createdAt: -1 });
 
     let conversation = null;
@@ -419,13 +419,8 @@ const shortlistApplication = async (req, res) => {
     const { applicationId } = req.params;
     const { scheduledAt, interviewNotes } = req.body;
 
-    const application = await Application.findByIdAndUpdate(
-      applicationId,
-      { status: "shortlisted" },
-      { new: true },
-    ).populate("jobId");
-
-    if (!application) {
+    const existing = await Application.findById(applicationId);
+    if (!existing) {
       return sendErrorRes(res, 404, null, "Application not found");
     }
 
@@ -433,6 +428,19 @@ const shortlistApplication = async (req, res) => {
       scheduledAt,
       interviewNotes,
     });
+
+    if (!scheduled?.success) {
+      return sendErrorRes(
+        res,
+        403,
+        { code: scheduled?.code || "INTERVIEW_SCHEDULE_FAILED" },
+        scheduled?.error || "Could not schedule AI interview",
+      );
+    }
+
+    const application = await Application.findById(applicationId).populate(
+      "jobId",
+    );
 
     sendSuccessRes(res, 200, "Application shortlisted", {
       application,

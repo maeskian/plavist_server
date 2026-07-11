@@ -7,12 +7,6 @@ import {
 } from "./subscription.service.js";
 import { getRecruiterPlan } from "../config/subscriptionPlans.js";
 
-const addDays = (days, from = new Date()) => {
-  const end = new Date(from);
-  end.setDate(end.getDate() + days);
-  return end;
-};
-
 async function findSubByRazorpayId(subscriptionId) {
   return CompanySubscription.findOne({ razorpaySubscriptionId: subscriptionId });
 }
@@ -64,7 +58,7 @@ export async function handleSubscriptionCharged(entity, paymentEntity) {
   const sub = await findSubByRazorpayId(subscriptionId);
   if (!sub) return;
 
-  const plan = getRecruiterPlan("recruiter_pro");
+  const plan = getRecruiterPlan(sub.planId || "recruiter_growth");
   const amountPaise = paymentEntity?.amount || plan.pricePaise;
 
   await renewSubscriptionPeriod({

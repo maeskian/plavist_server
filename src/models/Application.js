@@ -27,6 +27,11 @@ const applicationSchema = new Schema(
       ref: "Jobs",
       required: true,
     },
+    type: {
+      type: String,
+      enum: ["coding", "design"],
+      default: "coding",
+    },
     companyId: {
       type: Schema.Types.ObjectId,
       ref: "Company",
@@ -75,7 +80,7 @@ const applicationSchema = new Schema(
     },
     analysisResume: {
       type: String,
-      enum: ["pending", "completed", "failed"],
+      enum: ["pending", "completed", "failed", "quota_exceeded"],
     },
     aiResumeToJobAnalysis: {
       aiScore: {

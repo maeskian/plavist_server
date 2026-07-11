@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate ~/plavist_server/.env on EC2 without requiring Node on the host.
+# Validate production env on EC2 (reads .env.ec2 via .env symlink).
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -9,12 +9,13 @@ errors=()
 warnings=()
 
 if [ ! -f "$ENV_FILE" ]; then
-  echo "[validate-env] FAILED: missing $ENV_FILE"
+  echo "[validate-env] FAILED: missing $ENV_FILE (symlink to .env.ec2)"
   exit 1
 fi
 
 # shellcheck disable=SC1090
 set -a
+# shellcheck source=/dev/null
 source "$ENV_FILE"
 set +a
 
@@ -29,9 +30,20 @@ require_var() {
 require_var MONGODB_URI
 require_var JWT_SECRET
 require_var PORT
+require_var GCP_PROJECT_ID
+require_var GCP_LOCATION
 
 if [ "${PORT:-}" != "8001" ]; then
   warnings+=("PORT=${PORT:-?} — nginx/Docker expect 8001")
+fi
+
+if [ "${NODE_ENV:-}" = "productioon" ]; then
+  errors+=("NODE_ENV typo: productioon → set NODE_ENV=production in .env.ec2")
+fi
+
+# Redis: either URL (external) or host (bundled on this EC2)
+if [ -z "${REDIS_URL:-}" ] && [ -z "${REDIS_HOST:-}" ]; then
+  errors+=("Set REDIS_HOST=redis (same EC2) or REDIS_URL (external)")
 fi
 
 key_id="${RAZORPAY_KEY_ID:-}"
@@ -49,12 +61,12 @@ fi
 
 gcp_key="${APP_DIR}/gcp/plavist-backend-runner-key.json"
 if [ ! -f "$gcp_key" ]; then
-  errors+=("Missing $gcp_key — run deploy or scripts/ensure-gcp-key.sh")
+  errors+=("Missing $gcp_key — GitHub secret GCP_SERVICE_ACCOUNT_JSON must be set")
 fi
 
 webhook="${RAZORPAY_WEBHOOK_SECRET:-}"
 if [[ "$webhook" == \"*\" || "$webhook" == \'*\' ]]; then
-  warnings+=("RAZORPAY_WEBHOOK_SECRET has extra quotes — remove them in .env")
+  warnings+=("RAZORPAY_WEBHOOK_SECRET has extra quotes — remove them in .env.ec2")
 fi
 
 if [ "${#warnings[@]}" -gt 0 ]; then
@@ -63,9 +75,9 @@ if [ "${#warnings[@]}" -gt 0 ]; then
 fi
 
 if [ "${#errors[@]}" -gt 0 ]; then
-  echo "[validate-env] FAILED — fix .env before restarting Docker:"
+  echo "[validate-env] FAILED — fix .env.ec2 before restarting Docker:"
   printf '  - %s\n' "${errors[@]}"
   exit 1
 fi
 
-echo "[validate-env] OK (host check, PORT=${PORT})"
+echo "[validate-env] OK (PORT=${PORT}, GCP=${GCP_PROJECT_ID}/${GCP_LOCATION}, Redis=${REDIS_HOST:-url})"

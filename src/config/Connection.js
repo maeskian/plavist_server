@@ -2,8 +2,7 @@ import Redis from "ioredis";
 
 const redisConfig = process.env.REDIS_URL
   ? {
-      // Upstash / any Redis URL (production)
-      // REDIS_URL=rediss://default:<password>@<host>.upstash.io:6379
+      // External Redis URL (ElastiCache / Upstash)
       lazyConnect: true,
       tls: process.env.REDIS_URL.startsWith("rediss") ? {} : undefined,
       maxRetriesPerRequest: null, // required by BullMQ
@@ -12,7 +11,7 @@ const redisConfig = process.env.REDIS_URL
       retryStrategy: (times) => (times > 5 ? null : Math.min(times * 500, 2000)),
     }
   : {
-      // Local dev fallback
+      // Same-EC2 Redis (docker compose service name: redis)
       host: process.env.REDIS_HOST || "localhost",
       port: parseInt(process.env.REDIS_PORT || "6379"),
       maxRetriesPerRequest: null,

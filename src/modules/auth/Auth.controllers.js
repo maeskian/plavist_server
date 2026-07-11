@@ -11,7 +11,9 @@ import Otp from "../../models/Otp.js";
 import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
-import PreUser from "../../models/Pre-User.js";
+import PreUser, { PREUSER_TTL_SECONDS } from "../../models/Pre-User.js";
+
+const OTP_TTL_MS = PREUSER_TTL_SECONDS * 1000;
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
@@ -43,6 +45,10 @@ const register = async (req, res) => {
 
     const hasedPassword = await bcrypt.hash(password, 10);
 
+    // Clear any previous unverified signup for this email+role
+    await PreUser.deleteOne({ email, role });
+    await Otp.deleteMany({ email });
+
     const newUser = new PreUser({ name, email, password: hasedPassword, role });
     await newUser.save();
 
@@ -51,7 +57,7 @@ const register = async (req, res) => {
     const newOtp = new Otp({
       email,
       otp,
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
     });
     await newOtp.save();
 
@@ -112,7 +118,7 @@ const verifyEmail = async (req, res) => {
     }
 
     await Otp.deleteMany({ email });
-    await PreUser.deleteOne({ email });
+    await PreUser.deleteOne({ email, role });
     sendSuccessRes(res, 200, "Email verified successfully, Login Now");
   } catch (error) {
     console.error("Error in verifyEmail controller:", error);
@@ -266,7 +272,7 @@ const resendOtp = async (req, res) => {
     const newOtp = new Otp({
       email,
       otp,
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
     });
     await newOtp.save();
 

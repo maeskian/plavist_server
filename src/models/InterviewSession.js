@@ -1,59 +1,99 @@
 import { Schema, model } from "mongoose";
 
-const singleQuestionSchema = new Schema({
-  questionId: { type: String, required: true }, // Better than index
-  type: {
+export const ROUND_TYPES = {
+  VERBAL: "verbal",
+  CODE_REVIEW: "code_review",
+  DS_ALGO: "ds_algo",
+  DESIGN_VERBAL: "design_verbal",
+  DESIGN_PRACTICAL: "design_practical",
+};
+
+export const ROUND_STATUS = {
+  PENDING: "pending",
+  ACTIVE: "active",
+  SUBMITTED: "submitted",
+  EVALUATED: "evaluated",
+};
+
+const turnSchema = new Schema(
+  {
+    role: { type: String, enum: ["candidate", "ai"], required: true },
+    text: { type: String, required: true },
+    isFollowUp: { type: Boolean, default: false },
+    evaluation: {
+      relevance: { type: Number },
+      depth: { type: Number },
+      clarity: { type: Number },
+      overall: { type: Number },
+    },
+  },
+  { timestamps: true, _id: false },
+);
+
+const testCaseSchema = new Schema(
+  {
+    input: { type: String, required: true },
+    expectedOutput: { type: String, required: true },
+    description: { type: String, required: true },
+  },
+  { _id: false },
+);
+
+const hiddenTestCaseSchema = new Schema(
+  {
+    input: { type: String, required: true },
+    expectedOutput: { type: String, required: true },
+  },
+  { _id: false },
+);
+
+const roundSchema = new Schema({
+  type: { type: String, enum: Object.values(ROUND_TYPES), required: true },
+  status: {
     type: String,
-    enum: ["verbal", "code-review", "code-solving", "dsa"],
-    required: true,
+    enum: Object.values(ROUND_STATUS),
+    default: ROUND_STATUS.PENDING,
   },
 
   questionText: { type: String, required: true },
-  problemStatement: String,
-  language: String,
 
-  initialCode: String,
-  buggyCode: String,
-  currentCandidateCode: String,
+  maxFollowUps: { type: Number, default: 0 },
+  followUpsUsed: { type: Number, default: 0 },
 
-  testCases: [
-    {
-      input: String,
-      expectedOutput: String,
-      description: String,
-    },
-  ],
+  code: { type: String },
+  language: { type: String },
 
-  status: {
-    type: String,
-    enum: ["pending", "active", "submitted", "evaluated"],
-    default: "pending",
-  },
+  constraints: { type: String },
+  testCases: [testCaseSchema],
+  hiddenTestCases: [hiddenTestCaseSchema],
 
-  evaluation: {
-    relevance: Number,
-    depth: Number,
-    clarity: Number,
-    overall: Number,
-  },
-  startedAt: Date,
-  completedAt: Date,
+  penpotFileUrl: { type: String },
+  designBrief: { type: String },
+
+  turns: [turnSchema],
+
+  evaluation: { type: String },
+
+  startedAt: { type: Date },
+  completedAt: { type: Date },
 });
 
-const InterviewSessionSchema = new Schema(
+const interviewSessionSchema = new Schema(
   {
     interviewId: {
       type: Schema.Types.ObjectId,
       ref: "Interview",
       required: true,
-      unique: true, // ← Important
+      unique: true,
     },
-    questions: [singleQuestionSchema],
-    currentQuestionId: String,
-    // Remove duplicated cachedContext — just reference or minimal fields
+
+    rounds: [roundSchema],
+
+    currentRoundIndex: { type: Number, default: 0 },
   },
   { timestamps: true },
 );
 
-const InterviewSession = model("InterviewSession", InterviewSessionSchema);
+const InterviewSession = model("InterviewSession", interviewSessionSchema);
+
 export default InterviewSession;

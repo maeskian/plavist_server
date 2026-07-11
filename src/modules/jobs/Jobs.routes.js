@@ -52,6 +52,7 @@ router.get("/:id", getJobById);
 router.post("/create", verifyToken, verifyRole("admin"), createJob);
 
 router.post("/create/ai", verifyToken, verifyRole("admin"), createJobWithAI);
+router.post("/generate/ai", verifyToken, verifyRole("admin"), createJobWithAI);
 
 router.put("/:id", verifyToken, verifyRole("admin"), updateJob);
 

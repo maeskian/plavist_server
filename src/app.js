@@ -46,7 +46,7 @@ app.post(
 
 app.use(express.json());
 
-if (process.env.environment !== "production") {
+if (process.env.NODE_ENV !== "production") {
   app.use(morgan("dev"));
 }
 
@@ -57,6 +57,29 @@ app.get("/", (req, res) => {
 app.get("/api/health/storage", async (req, res) => {
   const { getS3ConfigStatus } = await import("./config/s3.config.js");
   res.json({ success: true, data: getS3ConfigStatus() });
+});
+
+app.get("/api/health/redis", async (req, res) => {
+  try {
+    const { redisConnection } = await import("./config/Connection.js");
+    const started = Date.now();
+    const pong = await redisConnection.ping();
+    res.json({
+      success: true,
+      data: {
+        pong,
+        latencyMs: Date.now() - started,
+        host: process.env.REDIS_HOST || null,
+        mode: process.env.REDIS_URL ? "url" : "host",
+      },
+    });
+  } catch (error) {
+    res.status(503).json({
+      success: false,
+      message: "Redis health check failed",
+      error: error?.message || String(error),
+    });
+  }
 });
 
 app.get("/api/health/vertex", async (req, res) => {

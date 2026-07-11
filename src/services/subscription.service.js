@@ -6,6 +6,8 @@ import {
   RECRUITER_PLANS,
   normalizePlanId,
   RECRUITER_TRIAL_DAYS,
+  getEffectiveLimits,
+  PAID_RECRUITER_PLAN_IDS,
 } from "../config/subscriptionPlans.js";
 
 const monthKey = (d = new Date()) =>
@@ -16,6 +18,13 @@ const addDays = (days, from = new Date()) => {
   end.setDate(end.getDate() + days);
   return end;
 };
+
+const defaultUsage = () => ({
+  applicationsThisMonth: 0,
+  resumeAnalysesThisMonth: 0,
+  aiInterviewsScheduledThisMonth: 0,
+  usageMonthKey: monthKey(),
+});
 
 export const ensureCompanySubscription = async (companyId, userId) => {
   let sub = await CompanySubscription.findOne({ companyId });
@@ -29,10 +38,7 @@ export const ensureCompanySubscription = async (companyId, userId) => {
     status: "active",
     currentPeriodStart: new Date(),
     currentPeriodEnd: addDays(plan.billingPeriodDays),
-    usage: {
-      applicationsThisMonth: 0,
-      usageMonthKey: monthKey(),
-    },
+    usage: defaultUsage(),
   });
   return sub;
 };
@@ -53,11 +59,7 @@ export const getSubscriptionForUser = async (userId) => {
 const resetUsageIfNewMonth = async (sub) => {
   const key = monthKey();
   if (sub.usage?.usageMonthKey === key) return sub;
-
-  sub.usage = {
-    applicationsThisMonth: 0,
-    usageMonthKey: key,
-  };
+  sub.usage = defaultUsage();
   await sub.save();
   return sub;
 };
@@ -77,7 +79,7 @@ export const isSubscriptionActive = (sub) => {
 export const hasPaidRecruiterAccess = (sub) => {
   if (!sub) return false;
   const planId = normalizePlanId(sub.planId);
-  if (planId !== "recruiter_pro") return false;
+  if (!PAID_RECRUITER_PLAN_IDS.includes(planId)) return false;
   return isSubscriptionActive(sub);
 };
 
@@ -89,14 +91,14 @@ export const activateTrialSubscription = async ({
 }) => {
   const now = new Date();
   const trialEndsAt = addDays(RECRUITER_TRIAL_DAYS, now);
-  const plan = getRecruiterPlan("recruiter_pro");
+  const plan = getRecruiterPlan("recruiter_growth");
 
-  const sub = await CompanySubscription.findOneAndUpdate(
+  return CompanySubscription.findOneAndUpdate(
     { companyId },
     {
       $set: {
         userId,
-        planId: "recruiter_pro",
+        planId: "recruiter_growth",
         status: "trialing",
         trialEndsAt,
         nextBillingAt: trialEndsAt,
@@ -110,8 +112,6 @@ export const activateTrialSubscription = async ({
     },
     { upsert: true, returnDocument: "after" },
   );
-
-  return sub;
 };
 
 export const activatePaidPlan = async ({
@@ -124,7 +124,7 @@ export const activatePaidPlan = async ({
   const plan = getRecruiterPlan(normalized);
   const now = new Date();
 
-  const sub = await CompanySubscription.findOneAndUpdate(
+  return CompanySubscription.findOneAndUpdate(
     { companyId },
     {
       $set: {
@@ -148,8 +148,6 @@ export const activatePaidPlan = async ({
     },
     { upsert: true, returnDocument: "after" },
   );
-
-  return sub;
 };
 
 export const renewSubscriptionPeriod = async ({
@@ -159,9 +157,13 @@ export const renewSubscriptionPeriod = async ({
   const sub = await CompanySubscription.findOne({ companyId });
   if (!sub) return null;
 
-  const plan = getRecruiterPlan("recruiter_pro");
+  const planId = normalizePlanId(sub.planId);
+  const plan = getRecruiterPlan(
+    planId === "starter" ? "recruiter_growth" : planId,
+  );
   const now = new Date();
-  sub.planId = "recruiter_pro";
+
+  sub.planId = plan.id;
   sub.status = "active";
   sub.trialEndsAt = null;
   sub.currentPeriodStart = now;
@@ -210,11 +212,16 @@ export const getUsageSnapshot = async (companyId) => {
 
   await resetUsageIfNewMonth(sub);
   const plan = getRecruiterPlan(normalizePlanId(sub.planId));
+  const limits = getEffectiveLimits(sub, plan);
 
   const activeJobs = await Jobs.countDocuments({
     companyId,
     status: "published",
   });
+
+  const resumeUsed = sub.usage?.resumeAnalysesThisMonth || 0;
+  const interviewsUsed = sub.usage?.aiInterviewsScheduledThisMonth || 0;
+  const applicationsUsed = sub.usage?.applicationsThisMonth || 0;
 
   return {
     subscription: sub,
@@ -225,17 +232,24 @@ export const getUsageSnapshot = async (companyId) => {
     nextBillingAt: sub.nextBillingAt,
     usage: {
       activeJobs,
-      activeJobsLimit: plan.limits.activeJobs,
-      applicationsThisMonth: sub.usage?.applicationsThisMonth || 0,
-      applicationsPerMonthLimit: plan.limits.applicationsPerMonth,
+      activeJobsLimit: limits.activeJobs,
+      resumeAnalysesThisMonth: resumeUsed,
+      resumeAnalysesPerMonthLimit: limits.resumeAnalysesPerMonth,
+      aiInterviewsScheduledThisMonth: interviewsUsed,
+      aiInterviewsPerMonthLimit: limits.aiInterviewsPerMonth,
+      applicationsThisMonth: applicationsUsed,
+      applicationsPerMonthLimit: limits.applicationsPerMonth,
     },
-    limits: plan.limits,
+    limits,
     remaining: {
-      activeJobs: Math.max(0, plan.limits.activeJobs - activeJobs),
-      applicationsThisMonth: Math.max(
+      activeJobs: Math.max(0, limits.activeJobs - activeJobs),
+      resumeAnalysesThisMonth: Math.max(
         0,
-        plan.limits.applicationsPerMonth -
-          (sub.usage?.applicationsThisMonth || 0),
+        limits.resumeAnalysesPerMonth - resumeUsed,
+      ),
+      aiInterviewsThisMonth: Math.max(
+        0,
+        limits.aiInterviewsPerMonth - interviewsUsed,
       ),
     },
   };
@@ -254,18 +268,19 @@ export const assertCanPublishJob = async (companyId, userId) => {
   }
 
   const plan = getRecruiterPlan(normalizePlanId(sub.planId));
+  const limits = getEffectiveLimits(sub, plan);
   const activeJobs = await Jobs.countDocuments({
     companyId,
     status: "published",
   });
 
-  if (activeJobs >= plan.limits.activeJobs) {
+  if (activeJobs >= limits.activeJobs) {
     return {
       allowed: false,
       code: "JOB_LIMIT_REACHED",
-      message: `Your ${plan.name} plan allows ${plan.limits.activeJobs} active job(s). Upgrade to post more.`,
+      message: `Your ${plan.name} plan allows ${limits.activeJobs} active job(s). Upgrade to post more.`,
       plan: plan.id,
-      limit: plan.limits.activeJobs,
+      limit: limits.activeJobs,
       current: activeJobs,
     };
   }
@@ -285,15 +300,88 @@ export const assertCanViewApplication = async (companyId, userId) => {
     };
   }
 
-  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
-  const used = sub.usage?.applicationsThisMonth || 0;
+  return { allowed: true };
+};
 
-  if (used >= plan.limits.applicationsPerMonth) {
+export const assertCanRunResumeAnalysis = async (companyId) => {
+  const sub = await CompanySubscription.findOne({ companyId });
+  if (!sub) {
     return {
       allowed: false,
-      code: "APPLICATION_LIMIT_REACHED",
-      message: `Monthly application limit (${plan.limits.applicationsPerMonth}) reached. Upgrade your plan.`,
+      code: "SUBSCRIPTION_NOT_FOUND",
+      message: "Subscription not found.",
+    };
+  }
+
+  await resetUsageIfNewMonth(sub);
+
+  if (!isSubscriptionActive(sub)) {
+    return {
+      allowed: false,
+      code: "SUBSCRIPTION_EXPIRED",
+      message: "Subscription expired. Resume analysis unavailable.",
+    };
+  }
+
+  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
+  const limits = getEffectiveLimits(sub, plan);
+  const used = sub.usage?.resumeAnalysesThisMonth || 0;
+
+  if (used >= limits.resumeAnalysesPerMonth) {
+    return {
+      allowed: false,
+      code: "RESUME_ANALYSIS_LIMIT_REACHED",
+      message: `Monthly resume analysis limit (${limits.resumeAnalysesPerMonth}) reached. Upgrade your plan.`,
       plan: plan.id,
+      limit: limits.resumeAnalysesPerMonth,
+      current: used,
+    };
+  }
+
+  return { allowed: true };
+};
+
+export const assertCanScheduleInterview = async (companyId) => {
+  const sub = await CompanySubscription.findOne({ companyId });
+  if (!sub) {
+    return {
+      allowed: false,
+      code: "SUBSCRIPTION_NOT_FOUND",
+      message: "Subscription not found.",
+    };
+  }
+
+  await resetUsageIfNewMonth(sub);
+
+  if (!isSubscriptionActive(sub)) {
+    return {
+      allowed: false,
+      code: "SUBSCRIPTION_EXPIRED",
+      message: "Subscription expired. Upgrade to schedule AI interviews.",
+    };
+  }
+
+  const plan = getRecruiterPlan(normalizePlanId(sub.planId));
+  const limits = getEffectiveLimits(sub, plan);
+
+  if (!limits.aiJobInterviews) {
+    return {
+      allowed: false,
+      code: "PLAN_UPGRADE_REQUIRED",
+      message: "AI job interviews are not available on your plan.",
+      requiredPlan: "recruiter_growth",
+    };
+  }
+
+  const used = sub.usage?.aiInterviewsScheduledThisMonth || 0;
+  if (used >= limits.aiInterviewsPerMonth) {
+    return {
+      allowed: false,
+      code: "INTERVIEW_LIMIT_REACHED",
+      message: `Monthly AI interview limit (${limits.aiInterviewsPerMonth}) reached. Upgrade or wait until next month.`,
+      plan: plan.id,
+      limit: limits.aiInterviewsPerMonth,
+      current: used,
     };
   }
 
@@ -309,13 +397,35 @@ export const incrementApplicationUsage = async (companyId) => {
   await sub.save();
 };
 
+export const incrementResumeAnalysisUsage = async (companyId) => {
+  const sub = await CompanySubscription.findOne({ companyId });
+  if (!sub) return;
+  await resetUsageIfNewMonth(sub);
+  sub.usage.resumeAnalysesThisMonth =
+    (sub.usage.resumeAnalysesThisMonth || 0) + 1;
+  await sub.save();
+};
+
+export const incrementInterviewScheduledUsage = async (companyId) => {
+  const sub = await CompanySubscription.findOne({ companyId });
+  if (!sub) return;
+  await resetUsageIfNewMonth(sub);
+  sub.usage.aiInterviewsScheduledThisMonth =
+    (sub.usage.aiInterviewsScheduledThisMonth || 0) + 1;
+  await sub.save();
+};
+
 export const hasFeature = async (companyId, featureKey) => {
   const sub = await CompanySubscription.findOne({ companyId });
   const plan = getRecruiterPlan(normalizePlanId(sub?.planId || "starter"));
-  if (!isSubscriptionActive(sub) && normalizePlanId(sub?.planId) !== "starter") {
+  if (
+    !isSubscriptionActive(sub) &&
+    normalizePlanId(sub?.planId) !== "starter"
+  ) {
     return false;
   }
-  return Boolean(plan.limits[featureKey]);
+  const limits = getEffectiveLimits(sub, plan);
+  return Boolean(limits[featureKey]);
 };
 
 export const listPlansForApi = () =>
@@ -326,6 +436,7 @@ export const listPlansForApi = () =>
     priceInr: p.priceInr,
     pricePaise: p.pricePaise,
     trialDays: p.trialDays || 0,
+    trialLimits: p.trialLimits || null,
     features: p.features,
     limits: p.limits,
   }));
