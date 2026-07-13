@@ -5,13 +5,15 @@ import { redisConnection } from "../config/Connection.js";
 const defaultQueueOptions = {
   connection: redisConnection,
   defaultJobOptions: {
+    attempts: 5,
+    backoff: { type: "exponential", delay: 5000 },
     removeOnComplete: { count: 100 },
     removeOnFail: { count: 200 },
   },
 };
 
 export const resumeAnalysisQueue = new Queue(
-  "ai-resume-analysis",
+  "ai-resume-analysis", // job-match scores + ApplicationAnalysis trust scores
   defaultQueueOptions,
 );
 

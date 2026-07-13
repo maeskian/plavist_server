@@ -20,7 +20,8 @@ const defaultJobOptions = {
 // ─────────────────────────────────────────────────────────────────────────────
 // WORKER 1: Resume Analysis
 // Triggered when: candidate applies to a job
-// Does: parses PDF, calls Gemini, saves scores to Application
+// Does: parses PDF, Gemini job-match scores → Application,
+//       Gemini trust scores (impact/progression/skillDepth/environment/credibility) → ApplicationAnalysis
 // ─────────────────────────────────────────────────────────────────────────────
 const resumeWorker = new Worker(
   "ai-resume-analysis",

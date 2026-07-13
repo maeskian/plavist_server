@@ -5,7 +5,9 @@ import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
 import AiSettings from "../models/AiSettings.js";
 import InterviewSession from "../models/InterviewSession.js";
-import { aiResumeAnalysis } from "../services/AiResumeAnalyser.js";
+import { aiResumeAnalysis, aiResumeTrustAnalysis } from "../services/AiResumeAnalyser.js";
+import ApplicationAnalysis from "../models/ApplicationAnalysis.js";
+import Company from "../models/Company.js";
 import {
   generateConversationAnalysis,
   scoreCandidateAnswer,
@@ -173,42 +175,23 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
     }
 
     console.log(`${logPrefix} — calling Gemini`);
-    let aiData;
-    try {
-      aiData = await withTimeout(
-        aiResumeAnalysis(
-          existingJob.title,
-          existingJob.description,
-          existingJob.experienceLevel,
-          existingJob.skills,
-          extractedText,
-        ),
-        120_000,
-        "Resume AI analysis",
-      );
-    } catch (aiError) {
-      console.warn(
-        `${logPrefix} — AI timeout/error, heuristic fallback:`,
-        aiError.message,
-      );
-      const { heuristicResumeAnalysis } = await import(
-        "../utils/heuristicResumeAnalysis.utils.js"
-      );
-      aiData = heuristicResumeAnalysis({
-        resumeText: extractedText,
-        jobTitle: existingJob.title,
-        jobDescription: existingJob.description,
-        jobExperienceLevel: existingJob.experienceLevel,
-        jobSkills: existingJob.skills,
-      });
-    }
+    const aiData = await withTimeout(
+      aiResumeAnalysis(
+        existingJob.title,
+        existingJob.description,
+        existingJob.experienceLevel,
+        existingJob.skills,
+        extractedText,
+      ),
+      120_000,
+      "Resume AI analysis",
+    );
 
     const analysis = aiData.aiResumeToJobAnalysis || {};
     const method = aiData.analysisMethod || "ai";
 
-    const existingApp = await Application.findById(applicationId).select(
-      "extractedSkills",
-    );
+    const existingApp =
+      await Application.findById(applicationId).select("extractedSkills");
     const mergedSkills = [
       ...new Set(
         [
@@ -233,66 +216,56 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
       },
     });
     await incrementResumeAnalysisUsage(existingJob.companyId);
+
+    console.log(`${logPrefix} — trust analysis`);
+    const company = await Company.findById(existingJob.companyId).select(
+      "name size industry description",
+    );
+    const trust = await withTimeout(
+      aiResumeTrustAnalysis({
+        resumeText: extractedText,
+        jobTitle: existingJob.title,
+        jobDescription: existingJob.description,
+        jobSkills: existingJob.skills,
+        companyName: company?.name,
+        companySize: company?.size,
+        companyIndustry: company?.industry,
+        companyDescription: company?.description,
+      }),
+      120_000,
+      "Resume trust analysis",
+    );
+    await ApplicationAnalysis.findOneAndUpdate(
+      { applicationId },
+      {
+        applicationId,
+        impactScore: trust.impactScore,
+        progressionScore: trust.progressionScore,
+        skillDepthScore: trust.skillDepthScore,
+        environmentFitScore: trust.environmentFitScore,
+        credibilityScore: trust.credibilityScore,
+        overallTrustScore: trust.overallTrustScore,
+        executiveSummary: trust.executiveSummary,
+      },
+      { upsert: true, returnDocument: "after" },
+    );
+    console.log(
+      `${logPrefix} — trust saved overall=${trust.overallTrustScore}`,
+    );
+
     console.log(
       `${logPrefix} — completed (${method}) scores: match=${analysis.jobMatchScore} ai=${analysis.aiScore}`,
     );
   } catch (error) {
     console.error(`${logPrefix} — error:`, error.message);
-    // Last-resort: never leave recruiters without scores if we had resume text
-    try {
-      const app = await Application.findById(applicationId).populate("jobId");
-      if (app?.jobId) {
-        const { heuristicResumeAnalysis } = await import(
-          "../utils/heuristicResumeAnalysis.utils.js"
-        );
-        let extractedText = "";
-        if (resume) {
-          try {
-            const fileBuffer = await resolveFileBuffer(resume);
-            const { default: pdfParse } =
-              await import("pdf-parse/lib/pdf-parse.js");
-            const pdfData = await pdfParse(fileBuffer);
-            extractedText = pdfData.text || "";
-          } catch {
-            /* PDF already failed earlier */
-          }
-        }
-        if (extractedText.trim()) {
-          const fallback = heuristicResumeAnalysis({
-            resumeText: extractedText,
-            jobTitle: app.jobId.title,
-            jobDescription: app.jobId.description,
-            jobExperienceLevel: app.jobId.experienceLevel,
-            jobSkills: app.jobId.skills,
-          });
-          const scores = fallback.aiResumeToJobAnalysis || {};
-          await Application.findByIdAndUpdate(applicationId, {
-            $set: {
-              analysisResume: "completed",
-              extractedSkills: fallback.extractedSkills,
-              extractedExperience: fallback.extractedExperience,
-              experienceLevel: fallback.experienceLevel,
-              "aiResumeToJobAnalysis.aiScore": scores.aiScore ?? 40,
-              "aiResumeToJobAnalysis.jobRelevanceScore":
-                scores.jobRelevanceScore ?? 40,
-              "aiResumeToJobAnalysis.jobMatchScore": scores.jobMatchScore ?? 40,
-            },
-          });
-          console.log(`${logPrefix} — recovered via emergency heuristic`);
-          return;
-        }
-      }
-      await Application.findByIdAndUpdate(applicationId, {
-        $set: { analysisResume: "failed" },
-      });
-    } catch (_) {
-      await Application.findByIdAndUpdate(applicationId, {
-        $set: { analysisResume: "failed" },
-      });
-    }
+    await Application.findByIdAndUpdate(applicationId, {
+      $set: { analysisResume: "failed" },
+    }).catch(() => {});
+    throw error; // BullMQ retries the job
   }
 }
 
+//Controller to process the final analysis of the interview
 export async function processFinalAnalysis({ interviewId }) {
   try {
     const interview = await Interview.findById(interviewId)
@@ -574,9 +547,7 @@ export async function processScoringAnalysis({ interviewId }) {
     }
 
     if (!turns.length) {
-      console.log(
-        `[AnswerScoring] No session turns found for ${interviewId}`,
-      );
+      console.log(`[AnswerScoring] No session turns found for ${interviewId}`);
       return false;
     }
 
