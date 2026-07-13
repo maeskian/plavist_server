@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Validate production env on EC2 (reads .env.ec2 via .env symlink).
+# Does NOT source the file — values with spaces/special chars stay safe.
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -13,11 +14,28 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-# shellcheck disable=SC1090
-set -a
-# shellcheck source=/dev/null
-source "$ENV_FILE"
-set +a
+# Load KEY=VALUE lines without executing them as shell
+while IFS= read -r line || [ -n "$line" ]; do
+  # skip blank / comments
+  case "$line" in
+    "" | \#*) continue ;;
+  esac
+  # only KEY=VALUE
+  if [[ "$line" != *=* ]]; then
+    continue
+  fi
+  key="${line%%=*}"
+  val="${line#*=}"
+  # strip surrounding quotes
+  if [[ "$val" == \"*\" && "$val" == *\" ]]; then
+    val="${val:1:${#val}-2}"
+  elif [[ "$val" == \'*\' && "$val" == *\' ]]; then
+    val="${val:1:${#val}-2}"
+  fi
+  # export for later checks
+  printf -v "$key" '%s' "$val"
+  export "$key"
+done < "$ENV_FILE"
 
 require_var() {
   local name="$1"
@@ -41,7 +59,6 @@ if [ "${NODE_ENV:-}" = "productioon" ]; then
   errors+=("NODE_ENV typo: productioon → set NODE_ENV=production in .env.ec2")
 fi
 
-# Redis: either URL (external) or host (bundled on this EC2)
 if [ -z "${REDIS_URL:-}" ] && [ -z "${REDIS_HOST:-}" ]; then
   errors+=("Set REDIS_HOST=redis (same EC2) or REDIS_URL (external)")
 fi

@@ -6,6 +6,7 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
+import ApplicationAnalysis from "../../models/ApplicationAnalysis.js";
 import Interview from "../../models/Interview.js";
 import InterviewConversation from "../../models/InterviewConversation.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
@@ -20,6 +21,7 @@ import {
 import { resumeAnalysisQueue, emailQueue } from "../../helpers/queues.js";
 import { buildApplicationListFilter } from "../../utils/applicationFilter.utils.js";
 
+//Controller to apply to a job and then analyze the resume and send the application to the job
 const applyToJob = async (req, res) => {
   try {
     const { coverLetter = "", jobId } = req.body;
@@ -151,6 +153,7 @@ const applyToJob = async (req, res) => {
   }
 };
 
+//Controller to get the report of the application by the candidate
 const getApplicationReport = async (req, res) => {
   try {
     const { applicationId } = req.params;
@@ -181,6 +184,10 @@ const getApplicationReport = async (req, res) => {
       });
     }
 
+    const trustAnalysis = await ApplicationAnalysis.findOne({
+      applicationId: application._id,
+    }).lean();
+
     return sendSuccessRes(res, 200, "Analysis report", {
       application: {
         id: application._id,
@@ -188,6 +195,7 @@ const getApplicationReport = async (req, res) => {
         jobTitle: application.jobId?.title,
         companyName: application.companyId?.name,
         resumeAnalysis: application.aiResumeToJobAnalysis,
+        trustAnalysis: trustAnalysis || null,
         finalAnalysis: application.aiFinalInterviewAnalysis,
       },
       interview: interview
@@ -208,6 +216,7 @@ const getApplicationReport = async (req, res) => {
   }
 };
 
+//Controller to get all applications by the admin
 const getAllApplications = async (req, res) => {
   try {
     const { page = 1, limit = 10 } = req.query;
@@ -248,6 +257,7 @@ const getAllApplications = async (req, res) => {
   }
 };
 
+//Controller to get all applications by the company
 const getAllCompanyApplications = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -283,14 +293,24 @@ const getAllCompanyApplications = async (req, res) => {
     });
 
     const withResumeUrls = await enrichApplicationList(enriched);
+    const trustDocs = await ApplicationAnalysis.find({
+      applicationId: { $in: withResumeUrls.map((a) => a._id) },
+    }).lean();
+    const trustByAppId = new Map(
+      trustDocs.map((t) => [String(t.applicationId), t]),
+    );
+    const withTrust = withResumeUrls.map((app) => ({
+      ...app,
+      trustAnalysis: trustByAppId.get(String(app._id)) || null,
+    }));
 
     const total = await Application.countDocuments(filter);
-    if (req.company?._id && withResumeUrls.length > 0) {
+    if (req.company?._id && withTrust.length > 0) {
       await incrementApplicationUsage(req.company._id);
     }
     sendPaginatedResponse(
       res,
-      withResumeUrls,
+      withTrust,
       {
         total,
         page: pageNum,
@@ -307,6 +327,7 @@ const getAllCompanyApplications = async (req, res) => {
   }
 };
 
+//Controller to get all applications by the job
 const getJobApplications = async (req, res) => {
   try {
     const { jobId } = req.params;
@@ -358,6 +379,7 @@ const getJobApplications = async (req, res) => {
   }
 };
 
+//Controller to get a single application by the admin
 const getSingleApplication = async (req, res) => {
   try {
     const { applicationId } = req.params;
@@ -373,7 +395,13 @@ const getSingleApplication = async (req, res) => {
       await incrementApplicationUsage(application.companyId);
     }
     const withResumeUrl = await enrichApplicationDoc(application);
-    sendSuccessRes(res, 200, "Application fetched", withResumeUrl);
+    const trustAnalysis = await ApplicationAnalysis.findOne({
+      applicationId: application._id,
+    }).lean();
+    sendSuccessRes(res, 200, "Application fetched", {
+      ...(withResumeUrl.toObject?.() ?? withResumeUrl),
+      trustAnalysis: trustAnalysis || null,
+    });
   } catch (error) {
     sendErrorRes(res, 500, error, "Failed to fetch application");
   }
@@ -438,9 +466,8 @@ const shortlistApplication = async (req, res) => {
       );
     }
 
-    const application = await Application.findById(applicationId).populate(
-      "jobId",
-    );
+    const application =
+      await Application.findById(applicationId).populate("jobId");
 
     sendSuccessRes(res, 200, "Application shortlisted", {
       application,

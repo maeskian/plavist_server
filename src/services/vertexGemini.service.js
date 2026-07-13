@@ -22,6 +22,10 @@ export const VERTEX_LOCATION =
   process.env.GOOGLE_CLOUD_LOCATION ||
   "us-central1";
 
+/** gemini-3.1-flash-lite is on global/us/eu — not us-central1 */
+export const VERTEX_RESUME_TRUST_LOCATION =
+  process.env.VERTEX_RESUME_TRUST_LOCATION || "global";
+
 export {
   VERTEX_FAST_MODEL,
   VERTEX_TEXT_MODEL,
@@ -30,17 +34,21 @@ export {
   VERTEX_TTS_MODEL,
 };
 
-let vertexClient = null;
+const vertexClientsByLocation = new Map();
 
-export const getVertexAI = () => {
-  if (!vertexClient) {
-    vertexClient = new GoogleGenAI({
-      vertexai: true,
-      project: VERTEX_PROJECT,
-      location: VERTEX_LOCATION,
-    });
+export const getVertexAI = (location = VERTEX_LOCATION) => {
+  const loc = location || VERTEX_LOCATION;
+  if (!vertexClientsByLocation.has(loc)) {
+    vertexClientsByLocation.set(
+      loc,
+      new GoogleGenAI({
+        vertexai: true,
+        project: VERTEX_PROJECT,
+        location: loc,
+      }),
+    );
   }
-  return vertexClient;
+  return vertexClientsByLocation.get(loc);
 };
 
 export const stripMarkdownJson = (raw) =>
@@ -206,6 +214,54 @@ export const RESUME_ANALYSIS_JSON_SCHEMA = {
   ],
 };
 
+/** Flat schema for recruiter trust scores (ApplicationAnalysis). */
+export const RESUME_TRUST_ANALYSIS_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "impactScore",
+    "impactJustification",
+    "progressionScore",
+    "progressionJustification",
+    "skillDepthScore",
+    "skillDepthJustification",
+    "environmentFitScore",
+    "environmentFitJustification",
+    "credibilityScore",
+    "credibilityJustification",
+    "overallTrustScore",
+    "executiveSummary",
+  ],
+  properties: {
+    impactScore: { type: "integer", minimum: 0, maximum: 100 },
+    impactJustification: { type: "string", maxLength: 400 },
+    progressionScore: { type: "integer", minimum: 0, maximum: 100 },
+    progressionJustification: { type: "string", maxLength: 400 },
+    skillDepthScore: { type: "integer", minimum: 0, maximum: 100 },
+    skillDepthJustification: { type: "string", maxLength: 400 },
+    environmentFitScore: { type: "integer", minimum: 0, maximum: 100 },
+    environmentFitJustification: { type: "string", maxLength: 400 },
+    credibilityScore: { type: "integer", minimum: 0, maximum: 100 },
+    credibilityJustification: { type: "string", maxLength: 400 },
+    overallTrustScore: { type: "integer", minimum: 0, maximum: 100 },
+    executiveSummary: { type: "string", maxLength: 600 },
+  },
+  required: [
+    "impactScore",
+    "impactJustification",
+    "progressionScore",
+    "progressionJustification",
+    "skillDepthScore",
+    "skillDepthJustification",
+    "environmentFitScore",
+    "environmentFitJustification",
+    "credibilityScore",
+    "credibilityJustification",
+    "overallTrustScore",
+    "executiveSummary",
+  ],
+};
+
 /** Schema for onboarding resume → candidate profile parse. */
 export const RESUME_PROFILE_PARSE_JSON_SCHEMA = {
   type: "object",
@@ -294,9 +350,12 @@ export const geminiGenerateStructuredJson = async ({
   responseJsonSchema = RESUME_ANALYSIS_JSON_SCHEMA,
   model = VERTEX_ANALYSIS_MODEL,
   temperature = 0.1,
-  maxOutputTokens = 1024,
+  maxOutputTokens = 4096,
+  location,
+  retries = 2,
+  allowModelFallback = true,
 }) => {
-  const ai = getVertexAI();
+  const ai = getVertexAI(location);
   const mergedSystem = systemInstruction
     ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${systemInstruction}`
     : JSON_ONLY_SYSTEM_INSTRUCTION;
@@ -309,50 +368,76 @@ export const geminiGenerateStructuredJson = async ({
     systemInstruction: mergedSystem,
   };
 
-  let response;
-  try {
-    response = await ai.models.generateContent({
-      model,
-      contents: userPrompt,
-      config,
-    });
-  } catch (err) {
-    if (model !== VERTEX_FAST_MODEL) {
-      console.warn(
-        `[Vertex Gemini] Structured ${model} failed (${err.message}); retrying ${VERTEX_FAST_MODEL}`,
-      );
-      return geminiGenerateStructuredJson({
-        userPrompt,
-        systemInstruction,
-        responseJsonSchema,
-        model: VERTEX_FAST_MODEL,
-        temperature,
-        maxOutputTokens,
-      });
+  let lastErr;
+  for (let attempt = 1; attempt <= retries + 1; attempt++) {
+    try {
+      let response;
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: userPrompt,
+          config,
+        });
+      } catch (err) {
+        // Model missing in this region — optionally try FAST model once
+        if (
+          allowModelFallback &&
+          model !== VERTEX_FAST_MODEL &&
+          /NOT_FOUND|404/i.test(err.message)
+        ) {
+          console.warn(
+            `[Vertex Gemini] Structured ${model} failed (${err.message}); retrying ${VERTEX_FAST_MODEL}`,
+          );
+          return geminiGenerateStructuredJson({
+            userPrompt,
+            systemInstruction,
+            responseJsonSchema,
+            model: VERTEX_FAST_MODEL,
+            temperature,
+            maxOutputTokens,
+            location,
+            retries,
+            allowModelFallback: false,
+          });
+        }
+        throw err;
+      }
+
+      const text = response.text;
+      if (!text?.trim()) {
+        throw new Error("Empty structured JSON from Vertex Gemini");
+      }
+
+      if (process.env.RESUME_AI_DEBUG === "true") {
+        console.log("[Vertex Gemini] structured raw:", text.slice(0, 800));
+      }
+
+      try {
+        return safeJsonParse(text);
+      } catch (parseErr) {
+        const loose = extractLooseJsonFields(text);
+        if (loose) {
+          console.warn(
+            "[Vertex Gemini] Structured response recovered via loose parse",
+          );
+          return loose;
+        }
+        logJsonParseFailure("Vertex Gemini structured", text, parseErr);
+        throw parseErr;
+      }
+    } catch (err) {
+      lastErr = err;
+      if (attempt <= retries) {
+        console.warn(
+          `[Vertex Gemini] Structured attempt ${attempt} failed — retrying:`,
+          err.message,
+        );
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+        continue;
+      }
     }
-    throw err;
   }
-
-  const text = response.text;
-  if (!text?.trim()) {
-    throw new Error("Empty structured JSON from Vertex Gemini");
-  }
-
-  if (process.env.RESUME_AI_DEBUG === "true") {
-    console.log("[Vertex Gemini] structured raw:", text.slice(0, 800));
-  }
-
-  try {
-    return safeJsonParse(text);
-  } catch (parseErr) {
-    const loose = extractLooseJsonFields(text);
-    if (loose) {
-      console.warn("[Vertex Gemini] Structured response recovered via loose parse");
-      return loose;
-    }
-    logJsonParseFailure("Vertex Gemini structured", text, parseErr);
-    throw parseErr;
-  }
+  throw lastErr;
 };
 
 /**

@@ -1,4 +1,5 @@
 import Candidate from "../models/Candidate.js";
+import ApplicationAnalysis from "../models/ApplicationAnalysis.js";
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -82,6 +83,66 @@ function applyScoreRange(filter, field, minVal, maxVal) {
   }
 }
 
+function hasScoreBound(minVal, maxVal) {
+  const min = minVal !== undefined && minVal !== "" ? Number(minVal) : null;
+  const max = maxVal !== undefined && maxVal !== "" ? Number(maxVal) : null;
+  return (
+    (min != null && !Number.isNaN(min)) || (max != null && !Number.isNaN(max))
+  );
+}
+
+/**
+ * Trust scores live on ApplicationAnalysis — resolve matching applicationIds.
+ */
+async function applyTrustScoreFilters(filter, query) {
+  const trustRanges = [
+    ["overallTrustScore", query.overallTrustScore, query.overallTrustScoreMax],
+    ["impactScore.score", query.impactScore, query.impactScoreMax],
+    [
+      "progressionScore.score",
+      query.progressionScore,
+      query.progressionScoreMax,
+    ],
+    ["skillDepthScore.score", query.skillDepthScore, query.skillDepthScoreMax],
+    [
+      "environmentFitScore.score",
+      query.environmentFitScore,
+      query.environmentFitScoreMax,
+    ],
+    [
+      "credibilityScore.score",
+      query.credibilityScore,
+      query.credibilityScoreMax,
+    ],
+  ];
+
+  const analysisFilter = {};
+  let any = false;
+  for (const [field, minVal, maxVal] of trustRanges) {
+    if (!hasScoreBound(minVal, maxVal)) continue;
+    applyScoreRange(analysisFilter, field, minVal, maxVal);
+    any = true;
+  }
+  if (!any) return filter;
+
+  const applicationIds = await ApplicationAnalysis.find(
+    analysisFilter,
+  ).distinct("applicationId");
+
+  const idCondition = { _id: { $in: applicationIds } };
+  if (filter.$and) {
+    filter.$and.push(idCondition);
+  } else if (filter.$or) {
+    const searchOr = filter.$or;
+    delete filter.$or;
+    filter.$and = [...(filter.$and || []), { $or: searchOr }, idCondition];
+  } else {
+    Object.assign(filter, idCondition);
+  }
+
+  return filter;
+}
+
 /**
  * Build MongoDB filter for application list queries (async — skills use candidate lookup).
  */
@@ -143,6 +204,8 @@ export async function buildApplicationListFilter(query, baseFilter = {}) {
   if (extractedSkills) {
     await applySkillsFilter(filter, extractedSkills);
   }
+
+  await applyTrustScoreFilters(filter, query);
 
   return filter;
 }
