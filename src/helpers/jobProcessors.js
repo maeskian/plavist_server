@@ -16,6 +16,7 @@ import { handleJobInterviewDecision } from "../services/jobInterviewDecision.ser
 import {
   generateCandidateMentorAnalysis,
   getMentorAnalysisPolicy,
+  isMentorReportIncomplete,
 } from "../services/AiCandidateMentorAnalysis.service.js";
 import { sendAnalysisReadyEmail } from "../services/mail.service.js";
 import {
@@ -73,7 +74,16 @@ export async function ensureCandidateMentorAnalysis(interview) {
     return false;
   }
 
-  if (mentorStatus === "ready" || mentorStatus === "skipped") {
+  // Re-run if a "ready" report is missing coaching sections (common after truncated JSON).
+  const readyButIncomplete =
+    mentorStatus === "ready" &&
+    isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
+
+  if (mentorStatus === "skipped") {
+    return false;
+  }
+
+  if (mentorStatus === "ready" && !readyButIncomplete) {
     return false;
   }
 
@@ -88,7 +98,7 @@ export async function ensureCandidateMentorAnalysis(interview) {
     return true;
   }
 
-  if (interview.status !== "analyzed") {
+  if (interview.status !== "analyzed" && !readyButIncomplete) {
     return false;
   }
 

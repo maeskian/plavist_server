@@ -29,8 +29,17 @@ const jobsSchema = new Schema(
     },
     type: {
       type: String,
-      enum: ["coding", "design"],
-      default: "coding",
+      enum: [
+        "coding",
+        "design",
+        "marketing",
+        "sales",
+        "hr",
+        "finance",
+        "legal",
+        "other",
+      ],
+      required: true,
     },
     jobType: {
       type: String,

@@ -11,6 +11,7 @@ export const createAiJob = async (
   slug,
   jobType,
   overrides = {},
+  type,
 ) => {
   try {
     const isIndian = jobType === "Indian";
@@ -31,16 +32,17 @@ export const createAiJob = async (
       ? `\nUSER OVERRIDES (MUST FOLLOW EXACTLY):\n${locked.join("\n")}`
       : "";
 
-    const prompt = `You are an expert HR and Technical Recruiter creating high-quality job postings.
+    const prompt = `You are an expert HR and Technical Recruiter and Designing Recruiter specialised in ${type} jobs. Create a professional, attractive job posting for ${type} jobs.
 
 **Job Title:** ${title}
 **Job Description:** ${description}
+**Job Type:** ${jobType}
+**Type:** ${type}
 **Market:** ${isIndian ? "India" : "International"}
 **Today:** ${today}
 
 ${lockedSection}
 
-Create a professional, attractive job posting.
 
 Return ONLY valid JSON with this exact structure:
 
@@ -68,15 +70,18 @@ Rules:
 - Respect all user overrides exactly.
 - For Indian jobs: salary in LPA (e.g. 15, 25, 45).
 - For International jobs: salary in USD (e.g. 85000, 135000).
-- type must be "coding" for engineering/developer/QA/data roles, or "design" for UI/UX/product design/visual design roles.
+- type must be exactly "${type}" ("coding" for engineering/developer/QA/data roles, or "design" for graphic design/UI/UX/product/visual design roles).
 - Skills should be lowercase, realistic, and relevant.
 - Make description engaging and professional.
+- The job should be for the type of ${type} jobs.
+- The job should be for the jobType of ${jobType} jobs.
+- The Jobs should not be generic Jobs post but should be highly engaging and attractive to good candidates.
 - Set applicationDeadline to 10-14 days from today unless overridden.
 - Make the job sound attractive to good candidates.`;
 
     const aiData = await geminiGenerateJson({
       userPrompt: prompt,
-      temperature: 0.4,
+      temperature: 0.6,
       maxOutputTokens: 2048,
     });
 
@@ -89,6 +94,9 @@ Rules:
 
     if (!["coding", "design"].includes(aiData.type)) {
       aiData.type = "coding";
+    }
+    if (["coding", "design"].includes(type)) {
+      aiData.type = type;
     }
 
     return aiData;

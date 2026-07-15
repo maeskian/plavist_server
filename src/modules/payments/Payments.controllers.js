@@ -294,26 +294,20 @@ export const getAnalysisUnlockPricing = async (req, res) => {
     if (mentor.status !== "ready") {
       return sendErrorRes(res, 400, null, "Analysis is not ready yet");
     }
-    if (mentor.isUnlocked) {
-      return sendSuccessRes(res, 200, "Already unlocked", { isUnlocked: true });
-    }
-    if (!mentor.requiresPayment) {
-      return sendSuccessRes(res, 200, "Free analysis", {
-        isUnlocked: true,
-        priceInr: 0,
+
+    // Mentor analysis is free for all candidates — unlock if needed.
+    if (!mentor.isUnlocked) {
+      await Interview.findByIdAndUpdate(interviewId, {
+        $set: {
+          "candidateMentorAnalysis.isUnlocked": true,
+          "candidateMentorAnalysis.requiresPayment": false,
+          "candidateMentorAnalysis.unlockPriceInr": 0,
+        },
       });
     }
-
-    const { pricingKey, paymentType } = getAnalysisUnlockMeta(
-      interview.interviewType,
-    );
-
-    return sendSuccessRes(res, 200, "Analysis unlock pricing", {
-      ...CANDIDATE_PAYMENTS[pricingKey],
-      currency: "INR",
-      razorpayKeyId: getRazorpayKeyId(),
-      interviewId,
-      paymentType,
+    return sendSuccessRes(res, 200, "Analysis is free", {
+      isUnlocked: true,
+      priceInr: 0,
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to fetch pricing");
@@ -345,41 +339,20 @@ export const createAnalysisUnlockOrderHandler = async (req, res) => {
     if (mentor.status !== "ready") {
       return sendErrorRes(res, 400, null, "Analysis is not ready yet");
     }
-    if (mentor.isUnlocked) {
-      return sendSuccessRes(res, 200, "Already unlocked", { isUnlocked: true });
-    }
-    if (!mentor.requiresPayment) {
-      return sendErrorRes(res, 400, null, "This analysis is free — no payment needed");
-    }
 
-    const { pricingKey, paymentType } = getAnalysisUnlockMeta(
-      interview.interviewType,
-    );
-
-    const order = await createAnalysisUnlockOrder({
-      candidateId: candidate._id,
-      userId: req.user.id,
-      interviewId,
-      paymentType,
+    // Mentor analysis is free — unlock without charging.
+    await Interview.findByIdAndUpdate(interviewId, {
+      $set: {
+        "candidateMentorAnalysis.isUnlocked": true,
+        "candidateMentorAnalysis.requiresPayment": false,
+        "candidateMentorAnalysis.unlockPriceInr": 0,
+        "candidateMentorAnalysis.unlockedAt": new Date(),
+      },
     });
 
-    await Payment.create({
-      userId: req.user.id,
-      candidateId: candidate._id,
-      type: paymentType,
-      amountPaise: CANDIDATE_PAYMENTS[pricingKey].pricePaise,
-      razorpayOrderId: order.id,
-      metadata: { interviewId },
-    });
-
-    return sendSuccessRes(res, 201, "Analysis unlock order created", {
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: getRazorpayKeyId(),
-      priceInr: CANDIDATE_PAYMENTS[pricingKey].priceInr,
-      interviewId,
-      checkoutBranding: getRazorpayCheckoutBranding(),
+    return sendSuccessRes(res, 200, "Analysis unlocked (free)", {
+      isUnlocked: true,
+      priceInr: 0,
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to create analysis order");

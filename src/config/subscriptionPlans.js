@@ -127,18 +127,16 @@ export const CANDIDATE_PAYMENTS = {
   skillAnalysisUnlock: {
     id: "skill_analysis_unlock",
     label: "Skill interview mentor analysis",
-    priceInr: 10,
-    pricePaise: 1000,
-    description:
-      "Unlock your full AI mentor report with skill-specific improvement plan",
+    priceInr: 0,
+    pricePaise: 0,
+    description: "Free personalized mentor report for skill interviews",
   },
   jobAnalysisUnlock: {
     id: "job_analysis_unlock",
     label: "Job interview mentor analysis",
-    priceInr: 15,
-    pricePaise: 1500,
-    description:
-      "Unlock your full AI mentor report with job-specific coaching and resources",
+    priceInr: 0,
+    pricePaise: 0,
+    description: "Free personalized mentor report for job interviews",
   },
 };
 

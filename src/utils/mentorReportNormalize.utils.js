@@ -163,8 +163,12 @@ export function normalizeMentorReportData(raw) {
       (item) => {
         if (!item || typeof item !== "object") return null;
         const title = String(item.title || "").trim();
-        const url = String(item.url || "").trim();
-        if (!title || !url || !/^https?:\/\//i.test(url)) return null;
+        let url = String(item.url || "").trim();
+        if (!title) return null;
+        if (url && !/^https?:\/\//i.test(url)) {
+          url = `https://${url.replace(/^\/\//, "")}`;
+        }
+        if (!url || !/^https?:\/\//i.test(url)) return null;
         const type = String(item.type || "article").toLowerCase();
         return {
           title,

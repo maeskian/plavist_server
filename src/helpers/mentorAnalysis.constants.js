@@ -3,11 +3,11 @@ export const SKILL_PASS_TECH_SCORE = 65;
 export const JOB_PASS_SCORE = 70;
 export const JOB_PASS_RESUME_MATCH = 70;
 
-/** Mentor analysis unlock prices (INR). Application report stays free. */
+/** Mentor analysis is free for all interview types. Application report stays free. */
 export const MENTOR_UNLOCK_PRICES_INR = {
   general: 0,
-  skill_based: 10,
-  job_specific: 15,
+  skill_based: 0,
+  job_specific: 0,
 };
 
 const ANALYSIS_UNLOCK_BY_TYPE = {
