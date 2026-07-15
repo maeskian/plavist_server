@@ -137,6 +137,11 @@ export function extractLooseJsonFields(raw) {
   extractQuotedArray("extractedSkills");
   extractQuotedArray("skills");
 
+  // Mentor / coaching report arrays (string lists)
+  extractQuotedArray("highlights");
+  extractQuotedArray("practicePrompts");
+  extractQuotedArray("interviewTips");
+
   // Recover nested objects via balanced braces
   const nestedObjRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*\{/g;
   while ((match = nestedObjRe.exec(text)) !== null) {
@@ -147,6 +152,20 @@ export function extractLooseJsonFields(raw) {
     if (!balanced) continue;
     const parsed = tryParseJson(balanced);
     if (parsed && typeof parsed === "object") {
+      result[key] = parsed;
+    }
+  }
+
+  // Recover arrays of objects / mixed arrays via balanced brackets
+  const arrayFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*\[/g;
+  while ((match = arrayFieldRe.exec(text)) !== null) {
+    const key = match[1];
+    if (Array.isArray(result[key]) && result[key].length > 0) continue;
+    const startIdx = match.index + match[0].length - 1;
+    const balanced = extractBalancedJson(text.slice(startIdx));
+    if (!balanced) continue;
+    const parsed = tryParseJson(balanced);
+    if (Array.isArray(parsed)) {
       result[key] = parsed;
     }
   }

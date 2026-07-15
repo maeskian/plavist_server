@@ -2,7 +2,7 @@ import Candidate from "../../models/Candidate.js";
 import Interview from "../../models/Interview.js";
 import InterviewConversation from "../../models/InterviewConversation.js";
 import { ensureCandidateMentorAnalysis } from "../../helpers/jobProcessors.js";
-import { getAnalysisUnlockMeta } from "../../helpers/mentorAnalysis.constants.js";
+import { isMentorReportIncomplete } from "../../services/AiCandidateMentorAnalysis.service.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -38,17 +38,14 @@ function computeDurationMinutes(interview) {
 
 function resolveMentorAccess(interview) {
   const mentor = interview.candidateMentorAnalysis || {};
-  const { priceInr } = getAnalysisUnlockMeta(interview.interviewType);
-  const requiresPayment = priceInr > 0;
-  const isUnlocked =
-    Boolean(mentor.isUnlocked) ||
-    (mentor.status === "ready" && !requiresPayment);
+  // Mentor analysis is free for all candidates.
+  const isUnlocked = mentor.status === "ready" || Boolean(mentor.isUnlocked);
 
   return {
     status: mentor.status || null,
     isUnlocked,
-    requiresPayment,
-    unlockPriceInr: priceInr,
+    requiresPayment: false,
+    unlockPriceInr: 0,
     hideOutcome: Boolean(mentor.hideOutcome),
   };
 }
@@ -157,11 +154,15 @@ export const getCandidateMentorAnalysis = async (req, res) => {
     }
 
     const mentorStatus = interview.candidateMentorAnalysis?.status;
+    const readyButIncomplete =
+      mentorStatus === "ready" &&
+      isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
 
-    // Backfill: completed/analyzed interviews that never got mentor analysis
+    // Backfill: missing/failed analysis, or ready-but-incomplete reports
     if (
       !mentorStatus ||
       mentorStatus === "failed" ||
+      readyButIncomplete ||
       (interview.status === "completed" && mentorStatus !== "ready")
     ) {
       const kickedOff = await ensureCandidateMentorAnalysis(interview);
@@ -170,9 +171,9 @@ export const getCandidateMentorAnalysis = async (req, res) => {
         return sendSuccessRes(res, 200, "Mentor analysis is being generated", {
           mentorAnalysis: {
             status: interview?.candidateMentorAnalysis?.status || "pending",
-            isUnlocked: false,
+            isUnlocked: true,
             requiresPayment: false,
-            unlockPriceInr: null,
+            unlockPriceInr: 0,
             hideOutcome: false,
             preview: { executiveSummary: "", highlights: [] },
           },
@@ -195,9 +196,7 @@ export const getCandidateMentorAnalysis = async (req, res) => {
         reason:
           interview.status === "in_progress" || interview.status === "pending"
             ? "Complete the interview first to receive AI mentor feedback."
-            : interview.interviewType === "job_specific"
-              ? "Mentor analysis is only generated when you do not pass a job interview."
-              : "Analysis was not generated for this interview.",
+            : "Analysis was not generated for this interview.",
       });
     }
 

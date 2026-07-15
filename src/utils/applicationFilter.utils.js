@@ -150,6 +150,7 @@ export async function buildApplicationListFilter(query, baseFilter = {}) {
   const {
     search,
     jobId,
+    type,
     experienceLevel,
     extractedSkills,
     extractedExperience,
@@ -172,6 +173,7 @@ export async function buildApplicationListFilter(query, baseFilter = {}) {
     ];
   }
   if (jobId) filter.jobId = jobId;
+  if (type && ["coding", "design"].includes(type)) filter.type = type;
   if (experienceLevel) filter.experienceLevel = experienceLevel;
   if (extractedExperience) {
     filter.extractedExperience = {

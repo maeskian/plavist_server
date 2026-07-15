@@ -216,10 +216,24 @@ const getApplicationReport = async (req, res) => {
   }
 };
 
-//Controller to get all applications by the admin
+//Controller to get all applications by the admin - for his company or jobs created by that admin
 const getAllApplications = async (req, res) => {
   try {
     const { page = 1, limit = 10 } = req.query;
+    //This line is to get the company of the jobs created by the admin
+    const userId = req.user.id;
+
+    //This line is to get the jobs created by the admin
+    const companyJob = await Jobs.findOne({ createdBy: userId });
+    if (!companyJob) {
+      return sendSuccessRes(res, 200, "No applications yet", { data: [] });
+    }
+
+    //This line is to get the company of the jobs created by the admin
+    const company = await Company.findOne({ _id: companyJob.companyId });
+    if (!company) {
+      return sendSuccessRes(res, 200, "No company found", { data: [] });
+    }
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);

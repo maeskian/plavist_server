@@ -197,13 +197,14 @@ const createJobWithAI = async (req, res) => {
       salary,
       disclosed,
       equity,
+      type,
     } = req.body;
 
-    if (!title || !description || !jobType) {
+    if (!title || !description || !jobType || !type) {
       return sendValidationRes(
         res,
         null,
-        "Title, description, and jobType are required",
+        "Title, description, jobType, and type are required",
       );
     }
 
@@ -247,6 +248,7 @@ const createJobWithAI = async (req, res) => {
       slug,
       jobType,
       overrides,
+      type,
     );
 
     const normalizedSkills = normalizeSkills(aiJob.skills);
@@ -274,7 +276,7 @@ const createJobWithAI = async (req, res) => {
       mode: aiJob.mode,
       workType: aiJob.workType,
       jobType,
-      type: ["coding", "design"].includes(aiJob.type) ? aiJob.type : "coding",
+      type: aiJob.type,
       experienceLevel: aiJob.experienceLevel,
       applicationDeadline: aiJob.applicationDeadline
         ? new Date(aiJob.applicationDeadline)
@@ -305,7 +307,7 @@ const createJobWithAI = async (req, res) => {
   }
 };
 
-//Controller for getting jobs created by me
+//Controller for getting jobs created by a recruiter
 const getMyJobs = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -374,7 +376,7 @@ const getMyJobs = async (req, res) => {
   }
 };
 
-//Controller for getting all jobs
+//Controller for getting all jobs for a public job board
 const getJobs = async (req, res) => {
   try {
     const {
@@ -486,12 +488,21 @@ const getJobById = async (req, res) => {
 const updateJob = async (req, res) => {
   try {
     const { id } = req.params;
+
     if (!id) {
       return sendErrorRes(res, 400, null, "Job ID is required");
     }
 
     const previous = await Jobs.findById(id);
     const userId = req.user.id;
+    if (previous.createdBy.toString() !== userId) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "You are not authorized to update this job",
+      );
+    }
 
     if (
       req.body.status === "published" &&
@@ -531,16 +542,27 @@ const updateJob = async (req, res) => {
 const deleteJob = async (req, res) => {
   try {
     const { id } = req.params;
+    const userId = req.user.id;
     if (!id) {
       return sendErrorRes(res, 400, null, "Job ID is required");
     }
 
-    const job = await Jobs.findByIdAndDelete(id);
+    const job = await Jobs.findById(id);
     if (!job) {
       return sendErrorRes(res, 404, null, "Job not found");
     }
 
-    sendSuccessRes(res, 200, "Job deleted successfully", job);
+    if (job.createdBy.toString() !== userId) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "You are not authorized to delete this job",
+      );
+    }
+
+    await Jobs.findByIdAndDelete(id);
+    sendSuccessRes(res, 200, "Job deleted successfully", null);
   } catch (error) {
     console.error("Error in deleteJob controller:", error);
     sendErrorRes(res, 500, error, "Failed to delete job");
