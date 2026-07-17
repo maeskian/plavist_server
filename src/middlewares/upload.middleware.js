@@ -14,7 +14,17 @@ export const videoUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_VIDEO_SIZE_MB * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith("video/")) return cb(null, true);
+    // What: accept real video mime OR webm/mp4 by filename.
+    // Why: some browsers send empty/octet-stream for MediaRecorder blobs.
+    const mime = (file.mimetype || "").toLowerCase();
+    const name = (file.originalname || "").toLowerCase();
+    if (mime.startsWith("video/")) return cb(null, true);
+    if (name.endsWith(".webm") || name.endsWith(".mp4") || name.endsWith(".mov")) {
+      return cb(null, true);
+    }
+    if (mime === "application/octet-stream" && (name.endsWith(".webm") || name.endsWith(".mp4"))) {
+      return cb(null, true);
+    }
     cb(new Error("Only video files are allowed"));
   },
 });

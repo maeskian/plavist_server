@@ -10,7 +10,6 @@ import ApplicationAnalysis from "../models/ApplicationAnalysis.js";
 import Company from "../models/Company.js";
 import {
   generateConversationAnalysis,
-  scoreCandidateAnswer,
 } from "../services/AiInterviewConversation.js";
 import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
 import {
@@ -26,7 +25,10 @@ import {
   JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
 import { emailQueue } from "./queues.js";
-import { sessionToConversationMessages } from "../utils/interviewSessionMessages.utils.js";
+import {
+  sessionToConversationMessages,
+  sessionCodeTasksSummary,
+} from "../utils/interviewSessionMessages.utils.js";
 import {
   assertCanRunResumeAnalysis,
   incrementResumeAnalysisUsage,
@@ -279,7 +281,10 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
 export async function processFinalAnalysis({ interviewId }) {
   try {
     const interview = await Interview.findById(interviewId)
-      .populate("jobId", "title description experienceLevel skills")
+      .populate(
+        "jobId",
+        "title description experienceLevel skills mode workType type",
+      )
       .populate("companyId", "name");
 
     if (!interview) {
@@ -311,6 +316,11 @@ export async function processFinalAnalysis({ interviewId }) {
       settings: aiSettings?.finalAnalyser || null,
       skills: Array.isArray(job.skills) ? job.skills : [],
       jobDescription: job.description || "",
+      jobMode: job.mode || "",
+      jobWorkType: job.workType || "",
+      jobType: job.type || "",
+      codeTasksSummary: sessionCodeTasksSummary(session),
+      interviewType: interview.interviewType || "",
     });
 
     interview.aiAnalysis = {
@@ -435,7 +445,7 @@ export async function processCandidateMentorAnalysis({
     console.log(`${logPrefix} — start`);
 
     const interview = await Interview.findById(interviewId)
-      .populate("jobId", "title skills")
+      .populate("jobId", "title description experienceLevel skills")
       .populate("companyId", "name");
 
     if (!interview) {
@@ -466,6 +476,12 @@ export async function processCandidateMentorAnalysis({
       throw new Error("No session turns for mentor analysis");
     }
 
+    let aiSettings = null;
+    if (interview.companyId) {
+      const companyId = interview.companyId._id || interview.companyId;
+      aiSettings = await AiSettings.findOne({ companyId });
+    }
+
     const job = interview.jobId || {};
     const skills =
       interview.metadata?.skillsCovered ||
@@ -483,6 +499,10 @@ export async function processCandidateMentorAnalysis({
       skills,
       messages,
       hideOutcome: policy.hideOutcome,
+      jobDescription: job.description || "",
+      experienceLevel: job.experienceLevel || "",
+      codeTasksSummary: sessionCodeTasksSummary(session),
+      settings: aiSettings?.finalAnalyser || null,
     });
 
     const jobTitle =
@@ -536,93 +556,9 @@ export async function processCandidateMentorAnalysis({
 }
 
 export async function processScoringAnalysis({ interviewId }) {
-  if (!interviewId) {
-    console.error("[AnswerScoring] No interviewId provided");
-    return false;
-  }
-
-  try {
-    console.log(`[AnswerScoring] Starting for interview: ${interviewId}`);
-
-    const [session, interview] = await Promise.all([
-      InterviewSession.findOne({ interviewId }),
-      Interview.findById(interviewId),
-    ]);
-
-    const turns = [];
-    for (const round of session?.rounds || []) {
-      for (const turn of round.turns || []) {
-        turns.push(turn);
-      }
-    }
-
-    if (!turns.length) {
-      console.log(`[AnswerScoring] No session turns found for ${interviewId}`);
-      return false;
-    }
-
-    let scoredCount = 0;
-
-    for (let i = 0; i < turns.length; i++) {
-      const msg = turns[i];
-
-      if (
-        msg.role === "candidate" &&
-        i + 1 < turns.length &&
-        turns[i + 1].role === "ai"
-      ) {
-        const candidateAnswer = msg.text?.trim();
-        const aiMessage = turns[i + 1];
-
-        let lastQuestion = "";
-        for (let j = i - 1; j >= 0; j--) {
-          if (turns[j].role === "ai" && !turns[j].isFollowUp) {
-            lastQuestion = turns[j].text;
-            break;
-          }
-        }
-
-        if (!candidateAnswer || !lastQuestion) {
-          continue;
-        }
-
-        const evaluation = await scoreCandidateAnswer({
-          lastQuestion,
-          candidateAnswer,
-          interviewType: interview?.interviewType || "job_specific",
-        });
-
-        if (evaluation) {
-          aiMessage.evaluation = evaluation;
-          scoredCount++;
-        }
-
-        console.log(
-          `[AnswerScoring] Scored Q&A #${scoredCount} | Overall: ${evaluation?.overall}`,
-        );
-      }
-    }
-
-    await session.save();
-
-    await Interview.updateOne(
-      { _id: interviewId },
-      {
-        $set: {
-          "metadata.answersScored": true,
-          "metadata.scoredAt": new Date(),
-        },
-      },
-    );
-
-    console.log(
-      `[AnswerScoring] ✅ Completed. Scored ${scoredCount} answers for interview ${interviewId}`,
-    );
-
-    return true;
-  } catch (error) {
-    console.error("[AnswerScoring] ❌ Failed:", error.message);
-    if (error.stack) console.error(error.stack);
-    return false;
-  }
+  // What: per-turn /10 scoring disabled. Why: recruiters get full transcript + holistic summary instead.
+  console.log(
+    `[AnswerScoring] Skipped for ${interviewId} — holistic analysis only`,
+  );
+  return true;
 }

@@ -609,36 +609,63 @@ export const generateConversationAnalysis = async ({
   settings,
   skills = [],
   jobDescription = "",
+  jobMode = "",
+  jobWorkType = "",
+  jobType = "",
+  codeTasksSummary = "",
+  interviewType = "",
 }) => {
+  // What: one continuous transcript. Why: holistic hire signal, not per-turn /10 marks.
   const transcript = messages
     .map(
       (m) => `${m.role === "ai" ? "Interviewer" : "Candidate"}: ${m.content}`,
     )
     .join("\n\n");
 
-  const skillsHint = Array.isArray(skills) && skills.length
-    ? `Required skills: ${skills.join(", ")}`
-    : "";
+  const skillsHint =
+    Array.isArray(skills) && skills.length
+      ? `Required skills: ${skills.join(", ")}`
+      : "";
   const levelHint = experienceLevel
-    ? `Experience level: ${experienceLevel}`
+    ? `Experience level expected: ${experienceLevel}`
     : "";
-  const focusHint = settings?.focusAreas
-    ? `Focus areas: ${JSON.stringify(settings.focusAreas)}`
+  const customPrompt = settings?.customPrompt
+    ? String(settings.customPrompt).trim()
     : "";
+  const autoRejectAt =
+    typeof settings?.autoRejectThreshold === "number"
+      ? settings.autoRejectThreshold
+      : null;
+  const autoShortlistAt =
+    typeof settings?.autoShortlistThreshold === "number"
+      ? settings.autoShortlistThreshold
+      : null;
 
-  const prompt = `You are a senior technical recruiter writing a hiring recommendation for a hiring manager.
+  const prompt = `You are a principal hiring bar-raiser writing the definitive interview report for a recruiter deciding on THIS role.
 
 Candidate: ${candidateName}
 Role: ${jobTitle || "Interview"}
+Interview type: ${interviewType || "job interview"}
 ${levelHint}
+${jobType ? `Job category: ${jobType}` : ""}
+${jobWorkType ? `Work type: ${jobWorkType}` : ""}
+${jobMode ? `Work mode: ${jobMode}` : ""}
 ${skillsHint}
-${jobDescription ? `Job description: ${jobDescription}` : ""}
-${focusHint}
+${jobDescription ? `FULL JOB DESCRIPTION:\n${jobDescription}` : ""}
+${customPrompt ? `COMPANY FINAL-ANALYSER INSTRUCTIONS (must follow):\n${customPrompt}` : ""}
+${autoRejectAt != null ? `Company auto-reject threshold: ${autoRejectAt}/100` : ""}
+${autoShortlistAt != null ? `Company auto-shortlist threshold: ${autoShortlistAt}/100` : ""}
 
-FULL INTERVIEW TRANSCRIPT:
-${transcript}
+FULL INTERVIEW TRANSCRIPT (analyse the whole conversation as one performance):
+${transcript || "(empty)"}
+${codeTasksSummary ? `\nCODE REVIEW EXERCISES DURING INTERVIEW:\n${codeTasksSummary}` : ""}
 
-Evaluate the candidate for THIS role. Be specific — cite what they said. Empty arrays are not allowed when there is evidence in the transcript.
+Rules:
+- Judge fit ONLY against this job's description, skills, and seniority — not a generic interview rubric.
+- Be specific: quote or paraphrase what the candidate said; never invent answers.
+- Do NOT score individual turns. Produce one holistic assessment.
+- Empty arrays are not allowed when the transcript has evidence.
+- summary must be a clear 4–6 sentence recruiter-facing narrative of how the interview went and whether they fit the role.
 
 Return ONLY valid JSON with this exact shape:
 {
@@ -646,16 +673,16 @@ Return ONLY valid JSON with this exact shape:
   "communicationScore": number 0-100,
   "technicalScore": number 0-100,
   "matchScore": number 0-100,
-  "summary": "3-5 sentence hiring summary for the recruiter",
-  "strengths": ["at least 2 concrete strengths from the interview"],
-  "weaknesses": ["at least 2 concrete weaknesses or gaps"],
+  "summary": "4-6 sentence hiring summary for the recruiter covering performance vs job needs",
+  "strengths": ["at least 2 concrete strengths grounded in the transcript"],
+  "weaknesses": ["at least 2 concrete gaps vs this job"],
   "greenFlags": ["positive hiring signals observed"],
-  "redFlags": ["risks, evasiveness, lack of depth, jailbreak attempts, etc. — empty array only if none"],
+  "redFlags": ["risks, evasiveness, lack of depth, jailbreak attempts — empty array only if none"],
   "recommendation": "strong_yes" | "yes" | "neutral" | "no" | "strong_no",
   "feedback": "1 short paragraph the recruiter can share internally"
 }
 
-Scoring guide:
+Scoring guide (align recommendation with overallScore):
 - 80-100: clear hire / strong_yes
 - 65-79: lean hire / yes
 - 50-64: mixed / neutral

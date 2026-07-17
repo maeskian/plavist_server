@@ -138,11 +138,13 @@ export function normalizeMentorReportData(raw) {
       if (!item || typeof item !== "object") return null;
       const question = String(item.question || "").trim();
       if (!question) return null;
+      // What: keep score only if model sent one. Why: new reports are qualitative-only.
+      const score = clampScore(item.score);
       return {
         question,
         yourAnswer: String(item.yourAnswer || "").trim(),
         feedback: String(item.feedback || "").trim(),
-        score: clampScore(item.score) ?? 0,
+        ...(score != null ? { score } : {}),
       };
     }),
     actionPlan: normalizeObjectList(data.actionPlan, (item) => {

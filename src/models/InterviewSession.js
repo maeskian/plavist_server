@@ -1,25 +1,11 @@
 import { Schema, model } from "mongoose";
 
-export const ROUND_TYPES = {
-  VERBAL: "verbal",
-  CODE_REVIEW: "code_review",
-  DS_ALGO: "ds_algo",
-  DESIGN_VERBAL: "design_verbal",
-  DESIGN_PRACTICAL: "design_practical",
-};
-
-export const ROUND_STATUS = {
-  PENDING: "pending",
-  ACTIVE: "active",
-  SUBMITTED: "submitted",
-  EVALUATED: "evaluated",
-};
-
+// What: one spoken turn in the live interview.
+// Why: flat log so scoring/resume don't depend on rigid round slots.
 const turnSchema = new Schema(
   {
     role: { type: String, enum: ["candidate", "ai"], required: true },
     text: { type: String, required: true },
-    isFollowUp: { type: Boolean, default: false },
     evaluation: {
       relevance: { type: Number },
       depth: { type: Number },
@@ -30,53 +16,17 @@ const turnSchema = new Schema(
   { timestamps: true, _id: false },
 );
 
-const testCaseSchema = new Schema(
+// What: a code-review exercise shown to the candidate.
+const codeTaskSchema = new Schema(
   {
-    input: { type: String, required: true },
-    expectedOutput: { type: String, required: true },
-    description: { type: String, required: true },
+    title: { type: String, required: true },
+    language: { type: String },
+    code: { type: String },
+    instructions: { type: String },
+    createdAt: { type: Date, default: Date.now },
   },
   { _id: false },
 );
-
-const hiddenTestCaseSchema = new Schema(
-  {
-    input: { type: String, required: true },
-    expectedOutput: { type: String, required: true },
-  },
-  { _id: false },
-);
-
-const roundSchema = new Schema({
-  type: { type: String, enum: Object.values(ROUND_TYPES), required: true },
-  status: {
-    type: String,
-    enum: Object.values(ROUND_STATUS),
-    default: ROUND_STATUS.PENDING,
-  },
-
-  questionText: { type: String, required: true },
-
-  maxFollowUps: { type: Number, default: 0 },
-  followUpsUsed: { type: Number, default: 0 },
-
-  code: { type: String },
-  language: { type: String },
-
-  constraints: { type: String },
-  testCases: [testCaseSchema],
-  hiddenTestCases: [hiddenTestCaseSchema],
-
-  penpotFileUrl: { type: String },
-  designBrief: { type: String },
-
-  turns: [turnSchema],
-
-  evaluation: { type: String },
-
-  startedAt: { type: Date },
-  completedAt: { type: Date },
-});
 
 const interviewSessionSchema = new Schema(
   {
@@ -87,9 +37,20 @@ const interviewSessionSchema = new Schema(
       unique: true,
     },
 
-    rounds: [roundSchema],
+    // Full conversation — source of truth for resume + analysis
+    turns: [turnSchema],
 
-    currentRoundIndex: { type: Number, default: 0 },
+    // How many code-review exercises the model may still start
+    codeReviewsRemaining: { type: Number, default: 0 },
+
+    // Task currently on the candidate's screen (restored on refresh)
+    activeCodeTask: { type: codeTaskSchema, default: null },
+
+    // All code tasks started this session (audit / analysis)
+    codeTasks: [codeTaskSchema],
+
+    // What: one soft "wrap up" cue already sent. Why: avoid spamming time warnings.
+    wrapUpSent: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

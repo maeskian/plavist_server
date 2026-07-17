@@ -8,7 +8,8 @@ import Jobs from "../../models/Jobs.js";
 import Application from "../../models/Application.js";
 import ApplicationAnalysis from "../../models/ApplicationAnalysis.js";
 import Interview from "../../models/Interview.js";
-import InterviewConversation from "../../models/InterviewConversation.js";
+import InterviewSession from "../../models/InterviewSession.js";
+import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
 import { scheduleInterview } from "../interview/Interview.controllers.js";
 import Candidate from "../../models/Candidate.js";
 import { incrementApplicationUsage } from "../../services/subscription.service.js";
@@ -177,11 +178,12 @@ const getApplicationReport = async (req, res) => {
       applicationId: application._id,
     }).sort({ createdAt: -1 });
 
-    let conversation = null;
+    let transcript = [];
     if (interview) {
-      conversation = await InterviewConversation.findOne({
+      const session = await InterviewSession.findOne({
         interviewId: interview._id,
-      });
+      }).lean();
+      transcript = sessionToConversationMessages(session);
     }
 
     const trustAnalysis = await ApplicationAnalysis.findOne({
@@ -208,7 +210,7 @@ const getApplicationReport = async (req, res) => {
             weaknesses: interview.aiAnalysis?.weaknesses,
           }
         : null,
-      transcript: conversation?.messages || [],
+      transcript,
     });
   } catch (error) {
     console.error("getApplicationReport:", error);

@@ -15,11 +15,7 @@ const buildTranscript = (messages) =>
   messages
     .map((m) => {
       const label = m.role === "ai" ? "Interviewer" : "Candidate";
-      let line = `${label}: ${m.content}`;
-      if (m.evaluation) {
-        line += `\n  [Scores: relevance=${m.evaluation.relevance}, depth=${m.evaluation.depth}, clarity=${m.evaluation.clarity}, overall=${m.evaluation.overall}]`;
-      }
-      return line;
+      return `${label}: ${m.content}`;
     })
     .join("\n\n");
 
@@ -42,7 +38,7 @@ export const isMentorReportIncomplete = (report) => {
 };
 
 const MENTOR_JSON_SHAPE = `{
-  "executiveSummary": "2-3 sentence overview",
+  "executiveSummary": "2-3 sentence overview of the interview performance and growth path",
   "highlights": ["bullet1", "bullet2", "bullet3"],
   "mentorLetter": "Warm personal letter, max 3 short paragraphs, address candidate by first name",
   "overallScore": 0,
@@ -59,7 +55,7 @@ const MENTOR_JSON_SHAPE = `{
     { "title": "string", "detail": "string", "exampleFromInterview": "string", "impact": "string" }
   ],
   "questionByQuestion": [
-    { "question": "string", "yourAnswer": "brief summary", "feedback": "string", "score": 0 }
+    { "question": "string", "yourAnswer": "brief summary of what they said", "feedback": "coaching feedback — no numeric score" }
   ],
   "actionPlan": [
     { "priority": "high", "task": "string", "timeframe": "This week" }
@@ -73,6 +69,7 @@ const MENTOR_JSON_SHAPE = `{
 
 /**
  * Generate a candidate-facing mentor report (teacher tone, not HR hiring lens).
+ * What: whole-transcript coaching. Why: no per-turn /10 marks — actionable growth + real resources.
  */
 export const generateCandidateMentorAnalysis = async ({
   candidateName,
@@ -81,6 +78,10 @@ export const generateCandidateMentorAnalysis = async ({
   skills = [],
   messages,
   hideOutcome = false,
+  jobDescription = "",
+  experienceLevel = "",
+  codeTasksSummary = "",
+  settings = null,
 }) => {
   const transcript = buildTranscript(messages);
   const typeLabel = INTERVIEW_TYPE_LABELS[interviewType] || "Interview";
@@ -90,33 +91,40 @@ export const generateCandidateMentorAnalysis = async ({
     String(candidateName || "Candidate")
       .trim()
       .split(/\s+/)[0] || "Candidate";
+  const customPrompt = settings?.customPrompt
+    ? String(settings.customPrompt).trim()
+    : "";
 
-  const prompt = `You are an experienced career mentor and interview coach helping a candidate grow — NOT a hiring manager deciding pass/fail.
+  const prompt = `You are an elite career mentor and interview coach. Your job is to turn THIS interview into the best personalized coaching report the candidate has ever received — NOT a hiring decision.
 
 Candidate: ${candidateName}
 First name: ${firstName}
 Interview type: ${typeLabel}
-Context: ${jobTitle || typeLabel}
+Role context: ${jobTitle || typeLabel}
+${experienceLevel ? `Target seniority: ${experienceLevel}` : ""}
 ${skillsHint}
+${jobDescription ? `JOB DESCRIPTION (coach toward this role):\n${jobDescription}` : ""}
+${customPrompt ? `COMPANY MENTOR / ANALYSER NOTES:\n${customPrompt}` : ""}
 
-FULL INTERVIEW TRANSCRIPT:
-${transcript}
+FULL INTERVIEW TRANSCRIPT (analyse the conversation as a whole — do NOT invent per-turn numeric scores):
+${transcript || "(empty)"}
+${codeTasksSummary ? `\nCODE REVIEW EXERCISES:\n${codeTasksSummary}` : ""}
 
-Write a complete personalized mentor analysis. Be specific — quote or paraphrase what the candidate actually said.
+Write a complete personalized mentor analysis. Quote or paraphrase what the candidate actually said.
 Even if the interview was short or the candidate struggled, still fill EVERY section with useful coaching.
 
 ${hideOutcome ? "Do NOT mention pass/fail, hiring decision, or whether they got the job. Frame this as personalized feedback to help them grow." : "You may reference their performance level but focus on coaching, not rejection."}
 
 HARD REQUIREMENTS (do not leave any array empty):
-- executiveSummary: 2-3 sentences
+- executiveSummary: 2-3 sentences summarizing how the interview went and the growth path
 - highlights: exactly 3 short bullets
 - mentorLetter: max 3 short paragraphs (keep concise so other fields fit)
 - whatWentWell: at least 2 items (find something positive — effort, honesty, communication attempts, curiosity)
 - areasToImprove: at least 3 items with concrete examples from the transcript
-- questionByQuestion: one entry for EACH interviewer question in the transcript (at least 1)
+- questionByQuestion: one entry for EACH interviewer question — feedback only, NO numeric score fields
 - actionPlan: at least 4 prioritized tasks with timeframes
-- learningResources: at least 4 REAL free https URLs (MDN, freeCodeCamp, YouTube, official docs, React docs, etc.)
-- practicePrompts: at least 4 practice questions
+- learningResources: at least 5 REAL free https URLs matched to THEIR gaps (MDN, freeCodeCamp, YouTube, official docs, React docs, etc.) — never fake URLs
+- practicePrompts: at least 4 practice questions tailored to this job/transcript
 - interviewTips: at least 5 tips tied to THIS interview
 
 CRITICAL JSON RULES:
@@ -124,6 +132,7 @@ CRITICAL JSON RULES:
 - Use double quotes for all keys and string values.
 - Escape newlines inside strings as \\n.
 - Arrays MUST be real JSON arrays of objects/strings — never empty, never stringified.
+- Do NOT include a "score" field on questionByQuestion items.
 
 Return ONLY valid JSON matching this shape:
 ${MENTOR_JSON_SHAPE}`;
@@ -131,7 +140,7 @@ ${MENTOR_JSON_SHAPE}`;
   const raw = await geminiGenerateJson({
     userPrompt: prompt,
     systemInstruction:
-      "Return ONLY valid complete JSON. Never return empty arrays for whatWentWell, areasToImprove, questionByQuestion, actionPlan, learningResources, practicePrompts, or interviewTips. Prefer free https learning URLs.",
+      "Return ONLY valid complete JSON. Never return empty arrays for whatWentWell, areasToImprove, questionByQuestion, actionPlan, learningResources, practicePrompts, or interviewTips. Prefer free https learning URLs. No per-question numeric scores.",
     model: VERTEX_ANALYSIS_MODEL,
     temperature: 0.4,
     maxOutputTokens: 8192,
@@ -155,9 +164,9 @@ Fill EVERY missing/empty section. Keep mentorLetter if already good; complete al
 HARD REQUIREMENTS:
 - whatWentWell >= 2
 - areasToImprove >= 3
-- questionByQuestion covers each interviewer question (>= 1)
+- questionByQuestion covers each interviewer question (>= 1) with feedback only (no score)
 - actionPlan >= 4
-- learningResources >= 4 with real https URLs
+- learningResources >= 5 with real https URLs
 - practicePrompts >= 4
 - interviewTips >= 5
 - highlights >= 3
@@ -169,7 +178,7 @@ ${MENTOR_JSON_SHAPE}`;
     const fillRaw = await geminiGenerateJson({
       userPrompt: missingPrompt,
       systemInstruction:
-        "Return ONLY valid complete JSON. No empty required arrays.",
+        "Return ONLY valid complete JSON. No empty required arrays. No per-question scores.",
       model: VERTEX_ANALYSIS_MODEL,
       temperature: 0.35,
       maxOutputTokens: 8192,
@@ -309,6 +318,7 @@ function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messa
     }));
   }
   if (!next.questionByQuestion?.length) {
+    // What: qualitative Q&A coaching only. Why: no per-turn numeric marks.
     next.questionByQuestion = (aiQuestions.length ? aiQuestions : [
       "Tell me about your experience with frontend fundamentals.",
     ]).slice(0, 6).map((question, i) => ({
@@ -318,7 +328,6 @@ function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messa
         "Limited or incomplete answer in the transcript.",
       feedback:
         "Rebuild this answer with a definition, a tiny example, and one sentence on when you would use it. Practice aloud for 60–90 seconds.",
-      score: Math.max(0, Math.min(40, Number(next.overallScore) || 10)),
     }));
   }
   if (!next.actionPlan?.length) {

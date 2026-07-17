@@ -17,7 +17,14 @@ const interviewSchema = new Schema(
     // below, since one interview can mix multiple round types.
     interviewType: {
       type: String,
-      enum: ["coding", "verbal"],
+      enum: [
+        "coding",
+        "design",
+        "ds_algo",
+        "coding-verbal",
+        "design-verbal",
+        "ds_algo-verbal",
+      ],
       default: "coding",
     },
 
@@ -100,6 +107,7 @@ const interviewSchema = new Schema(
             question: String,
             yourAnswer: String,
             feedback: String,
+            // Optional legacy field — new reports omit per-turn scores
             score: Number,
           },
         ],
