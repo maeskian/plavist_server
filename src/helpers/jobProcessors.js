@@ -271,26 +271,31 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   }
 }
 
-export async function processFinalAnalysis({ interviewId }) {
+export async function processStageAnalysis({ sessionId }) {
   try {
-    const interview = await Interview.findById(interviewId)
+    const session = await InterviewSession.findById(sessionId);
+    if (!session) {
+      console.error(`[JobProcessor] Stage session not found: ${sessionId}`);
+      return;
+    }
+    if (session.aiAnalysis?.analyzedAt) return;
+
+    const interview = await Interview.findById(session.interviewId)
       .populate(
         "jobId",
         "title description experienceLevel skills mode workType type",
       )
       .populate("companyId", "name");
-
     if (!interview) {
-      console.error(`[JobProcessor] Interview not found: ${interviewId}`);
+      console.error(
+        `[JobProcessor] Interview not found for session: ${sessionId}`,
+      );
       return;
     }
 
-    const session = await InterviewSession.findOne({ interviewId });
     const messages = sessionToConversationMessages(session);
     if (!messages.length) {
-      console.error(
-        `[JobProcessor] No session turns for interview: ${interviewId}`,
-      );
+      console.error(`[JobProcessor] No turns for stage session: ${sessionId}`);
       return;
     }
 
@@ -313,6 +318,77 @@ export async function processFinalAnalysis({ interviewId }) {
       jobWorkType: job.workType || "",
       jobType: job.type || "",
       codeTasksSummary: sessionCodeTasksSummary(session),
+      interviewType: session.stageType || "",
+    });
+
+    session.aiAnalysis = {
+      overallScore: analysisData.overallScore,
+      communicationScore: analysisData.communicationScore,
+      technicalScore: analysisData.technicalScore,
+      summary: analysisData.summary,
+      strengths: analysisData.strengths || [],
+      weaknesses: analysisData.weaknesses || [],
+      greenFlags: analysisData.greenFlags || [],
+      redFlags: analysisData.redFlags || [],
+      recommendation: analysisData.recommendation,
+      feedback: analysisData.feedback || "",
+      analyzedAt: new Date(),
+    };
+    await session.save();
+  } catch (error) {
+    console.error("[JobProcessor] Stage analysis error:", error);
+  }
+}
+
+export async function processFinalAnalysis({ interviewId }) {
+  try {
+    const interview = await Interview.findById(interviewId)
+      .populate(
+        "jobId",
+        "title description experienceLevel skills mode workType type",
+      )
+      .populate("companyId", "name");
+
+    if (!interview) {
+      console.error(`[JobProcessor] Interview not found: ${interviewId}`);
+      return;
+    }
+
+    const sessions = await InterviewSession.find({ interviewId }).sort({
+      stageOrder: 1,
+    });
+    const messages = sessions.flatMap((s) => sessionToConversationMessages(s));
+    if (!messages.length) {
+      console.error(
+        `[JobProcessor] No session turns for interview: ${interviewId}`,
+      );
+      return;
+    }
+
+    const codeTasksSummary = sessions
+      .map((s) => sessionCodeTasksSummary(s))
+      .filter(Boolean)
+      .join("\n\n");
+
+    let aiSettings = null;
+    if (interview.companyId) {
+      const companyId = interview.companyId._id || interview.companyId;
+      aiSettings = await AiSettings.findOne({ companyId });
+    }
+
+    const job = interview.jobId || {};
+    const analysisData = await generateConversationAnalysis({
+      candidateName: interview.candidateName,
+      jobTitle: job.title || "Interview",
+      experienceLevel: job.experienceLevel || null,
+      messages,
+      settings: aiSettings?.finalAnalyser || null,
+      skills: Array.isArray(job.skills) ? job.skills : [],
+      jobDescription: job.description || "",
+      jobMode: job.mode || "",
+      jobWorkType: job.workType || "",
+      jobType: job.type || "",
+      codeTasksSummary,
       interviewType: interview.interviewType || "",
     });
 
@@ -462,8 +538,10 @@ export async function processCandidateMentorAnalysis({
       $set: { "candidateMentorAnalysis.status": "processing" },
     });
 
-    const session = await InterviewSession.findOne({ interviewId });
-    const messages = sessionToConversationMessages(session);
+    const sessions = await InterviewSession.find({ interviewId }).sort({
+      stageOrder: 1,
+    });
+    const messages = sessions.flatMap((s) => sessionToConversationMessages(s));
     if (!messages.length) {
       throw new Error("No session turns for mentor analysis");
     }
@@ -479,6 +557,20 @@ export async function processCandidateMentorAnalysis({
       interview.metadata?.skillsCovered ||
       (Array.isArray(job.skills) ? job.skills : []);
 
+    const codeTasksSummary = sessions
+      .map((s) => sessionCodeTasksSummary(s))
+      .filter(Boolean)
+      .join("\n\n");
+
+    const snapshot = interview.stagesSnapshot || [];
+    const stageSessions = sessions.map((s) => ({
+      stageLabel: snapshot[s.stageOrder]?.label || s.stageType,
+      stageType: s.stageType,
+      messages: sessionToConversationMessages(s),
+      aiAnalysis: s.aiAnalysis || null,
+      codeTasksSummary: sessionCodeTasksSummary(s),
+    }));
+
     const reportData = await generateCandidateMentorAnalysis({
       candidateName: interview.candidateName,
       interviewType: interview.interviewType,
@@ -490,10 +582,12 @@ export async function processCandidateMentorAnalysis({
             : job.title || "Job Interview",
       skills,
       messages,
+      stageSessions,
+      interviewOverallAnalysis: interview.aiAnalysis || null,
       hideOutcome: policy.hideOutcome,
       jobDescription: job.description || "",
       experienceLevel: job.experienceLevel || "",
-      codeTasksSummary: sessionCodeTasksSummary(session),
+      codeTasksSummary,
       settings: aiSettings?.finalAnalyser || null,
     });
 
@@ -513,12 +607,13 @@ export async function processCandidateMentorAnalysis({
           highlights: reportData.highlights || [],
         },
         "candidateMentorAnalysis.report": {
-          mentorLetter: reportData.mentorLetter || "",
+          executiveSummary: reportData.executiveSummary || "",
+          highlights: reportData.highlights || [],
           overallScore: reportData.overallScore ?? null,
           scoreBreakdown: reportData.scoreBreakdown || {},
+          stageFeedback: reportData.stageFeedback || [],
           whatWentWell: reportData.whatWentWell || [],
           areasToImprove: reportData.areasToImprove || [],
-          questionByQuestion: reportData.questionByQuestion || [],
           actionPlan: reportData.actionPlan || [],
           learningResources: reportData.learningResources || [],
           practicePrompts: reportData.practicePrompts || [],

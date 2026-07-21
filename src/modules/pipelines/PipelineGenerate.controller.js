@@ -7,15 +7,7 @@ import {
   sendErrorRes,
 } from "../../utils/sendResponse.utils.js";
 
-const STAGE_TYPES = [
-  "verbal_round",
-  "code_review_round",
-  "dsa_round",
-  "system_design_round",
-  "design_round",
-  "behavioral_round",
-  "cultural_fit_round",
-];
+const STAGE_TYPES = ["verbal_round", "code_review_round"];
 
 const DEFAULT_STAGES = [
   {
@@ -24,6 +16,13 @@ const DEFAULT_STAGES = [
     label: "Verbal Round",
     durationMinutes: 14,
     config: { questionCountMin: 5, questionCountMax: 10 },
+  },
+  {
+    order: 1,
+    type: "code_review_round",
+    label: "Code Review",
+    durationMinutes: 15,
+    config: { reviewCount: 2 },
   },
 ];
 
@@ -35,19 +34,44 @@ const normalizeStages = (raw) => {
       : null;
   if (!list?.length) return null;
 
-  const stages = list.map((s, i) => ({
-    order: i,
-    type: s.type,
-    label: String(s.label || s.type || "").trim(),
-    durationMinutes: Math.min(
-      15,
-      Math.max(1, Math.round(Number(s.durationMinutes)) || 14),
-    ),
-    config: s.config && typeof s.config === "object" ? s.config : {},
-  }));
+  const stages = list
+    .filter((s) => STAGE_TYPES.includes(s?.type))
+    .map((s, i) => {
+      const type = s.type;
+      const durationMinutes = Math.min(
+        15,
+        Math.max(1, Math.round(Number(s.durationMinutes)) || 14),
+      );
+      let config = s.config && typeof s.config === "object" ? { ...s.config } : {};
 
-  if (stages.some((s) => !STAGE_TYPES.includes(s.type) || !s.label))
-    return null;
+      if (type === "verbal_round") {
+        const min = Math.min(
+          10,
+          Math.max(5, Number(config.questionCountMin) || 5),
+        );
+        const max = Math.min(
+          10,
+          Math.max(min, Number(config.questionCountMax) || 10),
+        );
+        config = { questionCountMin: min, questionCountMax: max };
+      } else if (type === "code_review_round") {
+        const reviewCount = Math.min(
+          2,
+          Math.max(1, Math.round(Number(config.reviewCount) || 2)),
+        );
+        config = { reviewCount };
+      }
+
+      return {
+        order: i,
+        type,
+        label: String(s.label || s.type || "").trim() || type,
+        durationMinutes,
+        config,
+      };
+    });
+
+  if (!stages.length || stages.some((s) => !s.label)) return null;
   return stages;
 };
 
@@ -60,11 +84,14 @@ export const generatePipeline = async (req, res) => {
     let stages = DEFAULT_STAGES;
     try {
       const raw = await geminiGenerateJson({
-        userPrompt: `Suggest an interview pipeline for this job. Return ONLY a JSON array of stages.
+        userPrompt: `Suggest an interview pipeline for this job. Return ONLY a JSON array of 1-3 stages.
 Each stage: { "type", "label", "durationMinutes" (integer 1-15), "config" }.
-Allowed type: ${STAGE_TYPES.join(", ")}.
-config by type: verbal_round {questionCountMin,questionCountMax}; code_review_round {reviewCount}; dsa_round {problemCount,language}; system_design_round {canvasEnabled}; design_round {}; behavioral_round {}; cultural_fit_round {}.
-Job: title=${job.title}; type=${job.type}; experienceLevel=${job.experienceLevel}; skills=${(job.skills || []).join(", ")}; description=${job.description}`,
+Allowed types ONLY: verbal_round, code_review_round.
+- verbal_round config: { questionCountMin (5-10), questionCountMax (5-10, >= min) }
+- code_review_round config: { reviewCount (1 or 2) }
+Prefer: one verbal round (5-10 questions) then one code review (1-2 exercises) for coding roles.
+For non-coding roles, verbal only is fine.
+Job: title=${job.title}; type=${job.type}; experienceLevel=${job.experienceLevel}; skills=${(job.skills || []).join(", ")}; description=${String(job.description || "").slice(0, 1200)}`,
         temperature: 0.2,
         maxOutputTokens: 2048,
       });

@@ -21,51 +21,71 @@ const buildTranscript = (messages) =>
     })
     .join("\n\n");
 
+const buildStageSections = (stageSessions = []) =>
+  stageSessions
+    .map((stage, i) => {
+      const label = stage.stageLabel || stage.stageType || `Round ${i + 1}`;
+      const transcript = buildTranscript(stage.messages || []);
+      const analysis = stage.aiAnalysis
+        ? `Recruiter scores — overall: ${stage.aiAnalysis.overallScore ?? "n/a"}, communication: ${stage.aiAnalysis.communicationScore ?? "n/a"}, technical: ${stage.aiAnalysis.technicalScore ?? "n/a"}. Summary: ${stage.aiAnalysis.summary || ""}`
+        : "";
+      return `### ${label} (${stage.stageType || "round"})
+${analysis}
+${stage.codeTasksSummary ? `Code exercises:\n${stage.codeTasksSummary}\n` : ""}
+Transcript:
+${transcript || "(empty)"}`;
+    })
+    .join("\n\n");
+
 export const isMentorReportIncomplete = (report) => {
   if (!report || typeof report !== "object") return true;
   const checks = [
+    Boolean(String(report.executiveSummary || "").trim()),
     Array.isArray(report.whatWentWell) && report.whatWentWell.length >= 1,
     Array.isArray(report.areasToImprove) && report.areasToImprove.length >= 2,
-    Array.isArray(report.questionByQuestion) &&
-      report.questionByQuestion.length >= 1,
-    Array.isArray(report.actionPlan) && report.actionPlan.length >= 3,
+    Array.isArray(report.stageFeedback) && report.stageFeedback.length >= 1,
+    Array.isArray(report.actionPlan) && report.actionPlan.length >= 2,
     Array.isArray(report.learningResources) &&
-      report.learningResources.length >= 3,
-    Array.isArray(report.practicePrompts) && report.practicePrompts.length >= 3,
-    Array.isArray(report.interviewTips) && report.interviewTips.length >= 3,
-    Boolean(String(report.mentorLetter || "").trim()),
+      report.learningResources.length >= 2,
+    Array.isArray(report.interviewTips) && report.interviewTips.length >= 2,
+    report.overallScore != null && Number(report.overallScore) > 0,
   ];
   return checks.some((ok) => !ok);
 };
 
 const MENTOR_JSON_SHAPE = `{
-  "executiveSummary": "2-3 sentence overview of the interview performance and growth path",
-  "highlights": ["bullet1", "bullet2", "bullet3"],
-  "mentorLetter": "Warm personal letter, max 3 short paragraphs, address candidate by first name",
-  "overallScore": 0,
+  "executiveSummary": "1-2 crisp sentences on overall performance and next focus",
+  "highlights": ["short bullet 1", "short bullet 2", "short bullet 3"],
+  "overallScore": 65,
   "scoreBreakdown": {
-    "communication": 0,
-    "technical": 0,
-    "confidence": 0,
-    "structure": 0
+    "communication": 70,
+    "technical": 60,
+    "confidence": 65,
+    "structure": 62
   },
+  "stageFeedback": [
+    {
+      "stageLabel": "Verbal Round",
+      "stageType": "verbal_round",
+      "summary": "One sentence on this round",
+      "strengths": ["short strength"],
+      "improvements": ["short improvement"]
+    }
+  ],
   "whatWentWell": [
-    { "title": "string", "detail": "string", "exampleFromInterview": "string" }
+    { "title": "string", "detail": "one short sentence" }
   ],
   "areasToImprove": [
-    { "title": "string", "detail": "string", "exampleFromInterview": "string", "impact": "string" }
-  ],
-  "questionByQuestion": [
-    { "question": "string", "yourAnswer": "brief summary of what they said", "feedback": "coaching feedback — no numeric score" }
+    { "title": "string", "detail": "one short sentence" }
   ],
   "actionPlan": [
     { "priority": "high", "task": "string", "timeframe": "This week" }
   ],
   "learningResources": [
-    { "title": "string", "url": "https://...", "type": "article", "whyRecommended": "string", "isFree": true }
+    { "title": "string", "url": "https://...", "type": "article", "whyRecommended": "short reason", "isFree": true }
   ],
-  "practicePrompts": ["practice question 1", "practice question 2", "practice question 3"],
-  "interviewTips": ["tip 1", "tip 2", "tip 3", "tip 4", "tip 5"]
+  "practicePrompts": ["prompt 1", "prompt 2"],
+  "interviewTips": ["tip 1", "tip 2", "tip 3"]
 }`;
 
 export const generateCandidateMentorAnalysis = async ({
@@ -74,6 +94,8 @@ export const generateCandidateMentorAnalysis = async ({
   jobTitle,
   skills = [],
   messages,
+  stageSessions = [],
+  interviewOverallAnalysis = null,
   hideOutcome = false,
   jobDescription = "",
   experienceLevel = "",
@@ -81,6 +103,7 @@ export const generateCandidateMentorAnalysis = async ({
   settings = null,
 }) => {
   const transcript = buildTranscript(messages);
+  const stageSections = buildStageSections(stageSessions);
   const typeLabel = INTERVIEW_TYPE_LABELS[interviewType] || "Interview";
   const skillsHint =
     skills.length > 0 ? `Skills assessed: ${skills.join(", ")}.` : "";
@@ -92,55 +115,52 @@ export const generateCandidateMentorAnalysis = async ({
     ? String(settings.customPrompt).trim()
     : "";
 
-  const prompt = `You are an elite career mentor and interview coach. Your job is to turn THIS interview into the best personalized coaching report the candidate has ever received — NOT a hiring decision.
+  const scoreHint = interviewOverallAnalysis
+    ? `Reference recruiter overall analysis scores — overall: ${interviewOverallAnalysis.overallScore ?? "n/a"}, communication: ${interviewOverallAnalysis.communicationScore ?? "n/a"}, technical: ${interviewOverallAnalysis.technicalScore ?? "n/a"}. Align mentor scores with actual performance; never default to 0.`
+    : "Score based on transcript quality. Never default scores to 0 unless the candidate truly answered nothing.";
 
-Candidate: ${candidateName}
-First name: ${firstName}
+  const prompt = `You are an elite interview coach. Write a SHORT, crisp mentor report — not a hiring decision.
+
+Candidate: ${candidateName} (${firstName})
 Interview type: ${typeLabel}
-Role context: ${jobTitle || typeLabel}
-${experienceLevel ? `Target seniority: ${experienceLevel}` : ""}
+Role: ${jobTitle || typeLabel}
+${experienceLevel ? `Seniority: ${experienceLevel}` : ""}
 ${skillsHint}
-${jobDescription ? `JOB DESCRIPTION (coach toward this role):\n${jobDescription}` : ""}
-${customPrompt ? `COMPANY MENTOR / ANALYSER NOTES:\n${customPrompt}` : ""}
+${jobDescription ? `Job context:\n${jobDescription.slice(0, 1200)}` : ""}
+${customPrompt ? `Company notes:\n${customPrompt}` : ""}
 
-FULL INTERVIEW TRANSCRIPT (analyse the conversation as a whole — do NOT invent per-turn numeric scores):
-${transcript || "(empty)"}
-${codeTasksSummary ? `\nCODE REVIEW EXERCISES:\n${codeTasksSummary}` : ""}
+${scoreHint}
 
-Write a complete personalized mentor analysis. Quote or paraphrase what the candidate actually said.
-Even if the interview was short or the candidate struggled, still fill EVERY section with useful coaching.
+ROUND-BY-ROUND INPUT:
+${stageSections || transcript || "(empty)"}
 
-${hideOutcome ? "Do NOT mention pass/fail, hiring decision, or whether they got the job. Frame this as personalized feedback to help them grow." : "You may reference their performance level but focus on coaching, not rejection."}
+${codeTasksSummary && !stageSections ? `\nCODE REVIEW:\n${codeTasksSummary}` : ""}
 
-HARD REQUIREMENTS (do not leave any array empty):
-- executiveSummary: 2-3 sentences summarizing how the interview went and the growth path
+Rules:
+- Be concise. No long paragraphs. No mentor letter.
+- executiveSummary: max 2 sentences
 - highlights: exactly 3 short bullets
-- mentorLetter: max 3 short paragraphs (keep concise so other fields fit)
-- whatWentWell: at least 2 items (find something positive — effort, honesty, communication attempts, curiosity)
-- areasToImprove: at least 3 items with concrete examples from the transcript
-- questionByQuestion: one entry for EACH interviewer question — feedback only, NO numeric score fields
-- actionPlan: at least 4 prioritized tasks with timeframes
-- learningResources: at least 5 REAL free https URLs matched to THEIR gaps (MDN, freeCodeCamp, YouTube, official docs, React docs, etc.) — never fake URLs
-- practicePrompts: at least 4 practice questions tailored to this job/transcript
-- interviewTips: at least 5 tips tied to THIS interview
+- stageFeedback: one entry per round listed above
+- whatWentWell: 2 items max, short
+- areasToImprove: 2-3 items max, short
+- actionPlan: 2-3 tasks
+- learningResources: 3-4 real free https URLs for their gaps
+- practicePrompts: 2-3 prompts
+- interviewTips: 3 short tips
+- overallScore and scoreBreakdown must reflect actual performance (typical range 35-85 for mixed interviews)
 
-CRITICAL JSON RULES:
-- Return ONE JSON object only (no markdown fences).
-- Use double quotes for all keys and string values.
-- Escape newlines inside strings as \\n.
-- Arrays MUST be real JSON arrays of objects/strings — never empty, never stringified.
-- Do NOT include a "score" field on questionByQuestion items.
+${hideOutcome ? "Do NOT mention pass/fail or hiring outcome." : "Focus on coaching, not rejection."}
 
-Return ONLY valid JSON matching this shape:
+Return ONLY valid JSON:
 ${MENTOR_JSON_SHAPE}`;
 
   const raw = await geminiGenerateJson({
     userPrompt: prompt,
     systemInstruction:
-      "Return ONLY valid complete JSON. Never return empty arrays for whatWentWell, areasToImprove, questionByQuestion, actionPlan, learningResources, practicePrompts, or interviewTips. Prefer free https learning URLs. No per-question numeric scores.",
+      "Return ONLY valid JSON. Keep every field short. No mentor letter. No question-by-question section. Scores must match transcript quality.",
     model: VERTEX_ANALYSIS_MODEL,
-    temperature: 0.4,
-    maxOutputTokens: 8192,
+    temperature: 0.35,
+    maxOutputTokens: 4096,
   });
 
   let report = normalizeMentorReportData(raw);
@@ -149,40 +169,28 @@ ${MENTOR_JSON_SHAPE}`;
     console.warn(
       "[MentorAnalysis] Incomplete report after first pass — requesting missing sections",
     );
-    const missingPrompt = `You previously wrote a partial mentor report for ${firstName} (${typeLabel}: ${jobTitle || typeLabel}).
+    const missingPrompt = `Complete this mentor report for ${firstName}. Keep it SHORT.
 
-TRANSCRIPT:
-${transcript}
+ROUNDS:
+${stageSections || transcript}
 
-PARTIAL REPORT SO FAR (JSON):
+PARTIAL JSON:
 ${JSON.stringify(report)}
 
-Fill EVERY missing/empty section. Keep mentorLetter if already good; complete all arrays.
-HARD REQUIREMENTS:
-- whatWentWell >= 2
-- areasToImprove >= 3
-- questionByQuestion covers each interviewer question (>= 1) with feedback only (no score)
-- actionPlan >= 4
-- learningResources >= 5 with real https URLs
-- practicePrompts >= 4
-- interviewTips >= 5
-- highlights >= 3
-- executiveSummary present
-
-Return ONE complete JSON object matching:
+Fill missing fields. Match stageFeedback to each round. Real https URLs only.
+Return complete JSON:
 ${MENTOR_JSON_SHAPE}`;
 
     const fillRaw = await geminiGenerateJson({
       userPrompt: missingPrompt,
       systemInstruction:
-        "Return ONLY valid complete JSON. No empty required arrays. No per-question scores.",
+        "Return ONLY valid complete JSON. Short strings only. No mentor letter.",
       model: VERTEX_ANALYSIS_MODEL,
-      temperature: 0.35,
-      maxOutputTokens: 8192,
+      temperature: 0.3,
+      maxOutputTokens: 4096,
     });
 
-    const filled = normalizeMentorReportData(fillRaw);
-    report = mergeMentorReports(report, filled);
+    report = mergeMentorReports(report, normalizeMentorReportData(fillRaw));
   }
 
   if (isMentorReportIncomplete(report)) {
@@ -191,11 +199,43 @@ ${MENTOR_JSON_SHAPE}`;
       jobTitle: jobTitle || typeLabel,
       skills,
       messages,
+      stageSessions,
+      interviewOverallAnalysis,
     });
   }
 
-  return report;
+  return applyInterviewScoreFallback(report, interviewOverallAnalysis);
 };
+
+function applyInterviewScoreFallback(report, interviewAnalysis) {
+  if (!interviewAnalysis) return report;
+  const next = { ...report };
+  if (next.overallScore == null || next.overallScore <= 0) {
+    next.overallScore = interviewAnalysis.overallScore ?? next.overallScore;
+  }
+  next.scoreBreakdown = {
+    communication:
+      next.scoreBreakdown?.communication ||
+      interviewAnalysis.communicationScore ||
+      null,
+    technical:
+      next.scoreBreakdown?.technical ||
+      interviewAnalysis.technicalScore ||
+      null,
+    confidence: next.scoreBreakdown?.confidence || null,
+    structure: next.scoreBreakdown?.structure || null,
+  };
+  if (next.scoreBreakdown.confidence == null && next.scoreBreakdown.communication) {
+    next.scoreBreakdown.confidence = next.scoreBreakdown.communication;
+  }
+  if (next.scoreBreakdown.structure == null && next.scoreBreakdown.communication) {
+    next.scoreBreakdown.structure = Math.max(
+      0,
+      (next.scoreBreakdown.communication + (next.scoreBreakdown.technical || 0)) / 2,
+    );
+  }
+  return normalizeMentorReportData(next);
+}
 
 function mergeMentorReports(primary, secondary) {
   const pickArray = (a, b, min = 1) =>
@@ -209,7 +249,6 @@ function mergeMentorReports(primary, secondary) {
     executiveSummary:
       primary.executiveSummary || secondary.executiveSummary || "",
     highlights: pickArray(primary.highlights, secondary.highlights, 3),
-    mentorLetter: primary.mentorLetter || secondary.mentorLetter || "",
     overallScore: primary.overallScore ?? secondary.overallScore,
     scoreBreakdown: {
       communication:
@@ -225,33 +264,36 @@ function mergeMentorReports(primary, secondary) {
         primary.scoreBreakdown?.structure ??
         secondary.scoreBreakdown?.structure,
     },
-    whatWentWell: pickArray(primary.whatWentWell, secondary.whatWentWell, 2),
+    stageFeedback: pickArray(primary.stageFeedback, secondary.stageFeedback, 1),
+    whatWentWell: pickArray(primary.whatWentWell, secondary.whatWentWell, 1),
     areasToImprove: pickArray(
       primary.areasToImprove,
       secondary.areasToImprove,
-      3,
+      2,
     ),
-    questionByQuestion: pickArray(
-      primary.questionByQuestion,
-      secondary.questionByQuestion,
-      1,
-    ),
-    actionPlan: pickArray(primary.actionPlan, secondary.actionPlan, 4),
+    actionPlan: pickArray(primary.actionPlan, secondary.actionPlan, 2),
     learningResources: pickArray(
       primary.learningResources,
       secondary.learningResources,
-      4,
+      2,
     ),
     practicePrompts: pickArray(
       primary.practicePrompts,
       secondary.practicePrompts,
-      4,
+      2,
     ),
-    interviewTips: pickArray(primary.interviewTips, secondary.interviewTips, 5),
+    interviewTips: pickArray(
+      primary.interviewTips,
+      secondary.interviewTips,
+      2,
+    ),
   });
 }
 
-function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messages }) {
+function ensureMinimumMentorContent(
+  report,
+  { firstName, jobTitle, skills, messages, stageSessions, interviewOverallAnalysis },
+) {
   const skillList =
     Array.isArray(skills) && skills.length
       ? skills.slice(0, 5).map((s) => String(s))
@@ -262,144 +304,90 @@ function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messa
     .map((m) => String(m.content).trim())
     .filter(Boolean);
 
-  const candidateAnswers = (messages || [])
-    .filter((m) => m.role === "candidate" && m.content)
-    .map((m) => String(m.content).trim())
-    .filter(Boolean);
-
   const next = { ...report };
 
   if (!next.executiveSummary) {
-    next.executiveSummary = `${firstName}, this mentor report focuses on concrete growth areas from your ${jobTitle} interview and a practical plan to improve before the next one.`;
+    next.executiveSummary = `${firstName}, here's focused feedback from your ${jobTitle} interview and a short plan to improve.`;
   }
   if (!next.highlights?.length) {
     next.highlights = [
-      "Clear areas to practice before your next interview",
-      "A short action plan you can start this week",
-      "Free learning resources matched to your gaps",
+      "Round-by-round feedback below",
+      "Top skills to practice this week",
+      "Free resources matched to your gaps",
     ];
   }
-  if (!next.mentorLetter) {
-    next.mentorLetter = `Dear ${firstName},\n\nThank you for completing the ${jobTitle} interview. Use this report as a coaching guide: strengthen fundamentals, practice aloud, and come into the next interview ready to show what you know with examples.\n\nFocus on one skill at a time, build small projects, and rehearse common junior interview questions until your answers feel natural.`;
+  if (!next.stageFeedback?.length && stageSessions?.length) {
+    next.stageFeedback = stageSessions.map((stage, i) => ({
+      stageLabel: stage.stageLabel || `Round ${i + 1}`,
+      stageType: stage.stageType || "round",
+      summary: `Feedback for ${stage.stageLabel || `round ${i + 1}`}.`,
+      strengths: ["Stayed engaged in this round"],
+      improvements: [`Practice core ${skillList[0]} concepts with short examples`],
+    }));
   }
   if (!next.whatWentWell?.length) {
     next.whatWentWell = [
       {
-        title: "Showed up and engaged",
-        detail:
-          "Completing the interview gives us a real baseline for coaching — that matters.",
-        exampleFromInterview:
-          candidateAnswers[0]?.slice(0, 140) ||
-          "You stayed in the session and attempted answers.",
-      },
-      {
-        title: "Honest about current level",
-        detail:
-          "Being clear about what you do not know yet is better than bluffing — now we can build a focused study plan.",
-        exampleFromInterview:
-          candidateAnswers.find((a) =>
-            /don.?t know|not sure|unfamiliar|never/i.test(a),
-          )?.slice(0, 140) ||
-          "You indicated limited familiarity with several topics.",
+        title: "Completed the interview",
+        detail: "Showing up and answering gives a clear baseline to improve from.",
       },
     ];
   }
   if (!next.areasToImprove?.length) {
-    next.areasToImprove = skillList.slice(0, 3).map((skill) => ({
-      title: `Strengthen ${skill} fundamentals`,
-      detail: `Build confidence explaining ${skill} concepts out loud with a simple example from a small project.`,
-      exampleFromInterview:
-        "Transcript responses showed limited depth on core frontend topics.",
-      impact: "Junior frontend interviews expect clear basics here.",
-    }));
-  }
-  if (!next.questionByQuestion?.length) {
-    next.questionByQuestion = (aiQuestions.length ? aiQuestions : [
-      "Tell me about your experience with frontend fundamentals.",
-    ]).slice(0, 6).map((question, i) => ({
-      question,
-      yourAnswer:
-        candidateAnswers[i]?.slice(0, 220) ||
-        "Limited or incomplete answer in the transcript.",
-      feedback:
-        "Rebuild this answer with a definition, a tiny example, and one sentence on when you would use it. Practice aloud for 60–90 seconds.",
+    next.areasToImprove = skillList.slice(0, 2).map((skill) => ({
+      title: `Strengthen ${skill}`,
+      detail: `Explain ${skill} with a definition and one tiny example.`,
     }));
   }
   if (!next.actionPlan?.length) {
     next.actionPlan = [
       {
         priority: "high",
-        task: `Complete a 1-page cheat sheet for ${skillList[0]} basics and practice explaining it aloud`,
-        timeframe: "This week",
-      },
-      {
-        priority: "high",
-        task: `Ship a tiny project using ${skillList.slice(0, 2).join(" + ")} and be ready to walk through it`,
-        timeframe: "Next 7–10 days",
-      },
-      {
-        priority: "medium",
-        task: "Do 5 mock junior frontend interview questions on camera (record yourself)",
+        task: `Build a 1-page ${skillList[0]} cheat sheet and practice aloud`,
         timeframe: "This week",
       },
       {
         priority: "medium",
-        task: "Review MDN docs daily for 25 minutes on HTML/CSS/JS fundamentals",
-        timeframe: "Daily for 2 weeks",
+        task: "Record yourself answering 3 common interview questions",
+        timeframe: "Next 7 days",
       },
     ];
   }
   if (!next.learningResources?.length) {
     next.learningResources = [
       {
-        title: "MDN Web Docs — Learn web development",
+        title: "MDN Web Docs",
         url: "https://developer.mozilla.org/en-US/docs/Learn_web_development",
         type: "docs",
-        whyRecommended: "Solid free baseline for HTML, CSS, and JavaScript.",
+        whyRecommended: "Free fundamentals for web interviews.",
         isFree: true,
       },
       {
-        title: "freeCodeCamp — Responsive Web Design",
-        url: "https://www.freecodecamp.org/learn/2022/responsive-web-design/",
-        type: "course",
-        whyRecommended: "Hands-on practice with certificates for juniors.",
-        isFree: true,
-      },
-      {
-        title: "React docs — Learn React",
+        title: "React docs — Learn",
         url: "https://react.dev/learn",
         type: "docs",
-        whyRecommended: "Official React learning path for interview prep.",
-        isFree: true,
-      },
-      {
-        title: "JavaScript.info",
-        url: "https://javascript.info/",
-        type: "article",
-        whyRecommended: "Clear modern JS explanations with examples.",
+        whyRecommended: "Official React learning path.",
         isFree: true,
       },
     ];
   }
   if (!next.practicePrompts?.length) {
-    next.practicePrompts = [
-      "Explain the difference between HTML, CSS, and JavaScript with a small UI example.",
-      "How would you make a webpage responsive for mobile?",
-      "What is the Virtual DOM in React, and why does it matter?",
-      "Walk me through how you would call an API and render the data in React.",
-    ];
+    next.practicePrompts = aiQuestions.slice(0, 2).length
+      ? aiQuestions.slice(0, 2)
+      : ["Explain HTML, CSS, and JavaScript roles in a simple UI."];
   }
   if (!next.interviewTips?.length) {
     next.interviewTips = [
-      "Answer with: definition → tiny example → when you would use it.",
-      "If you do not know something, say what you would search and how you would verify it.",
-      "Keep camera lighting bright and look at the camera while answering.",
-      "Practice 60–90 second answers so you finish thoughts cleanly.",
-      "Bring one small project you can explain end-to-end.",
+      "Use definition → example → when you'd use it.",
+      "If unsure, say how you'd find the answer.",
+      "Keep answers under 90 seconds.",
     ];
   }
 
-  return normalizeMentorReportData(next);
+  return applyInterviewScoreFallback(
+    normalizeMentorReportData(next),
+    interviewOverallAnalysis,
+  );
 }
 
 export const getMentorAnalysisPolicy = ({

@@ -35,7 +35,7 @@ const interviewSchema = new Schema(
       default: "pending",
     },
 
-    interviewVideoUrl: { type: String, default: null }, // one recording, whole pipeline
+    interviewVideoUrl: { type: String, default: null }, // legacy; per-stage video lives on InterviewSession.videoUrl
     scheduledAt: { type: Date, default: null },
     interviewNotes: { type: String, default: "" },
     metadata: { type: Schema.Types.Mixed, default: {} },
@@ -68,8 +68,7 @@ const interviewSchema = new Schema(
         default: null,
       },
       generatedAt: { type: Date, default: null },
-      report: {
-        mentorLetter: { type: String, default: "" },
+        report: {
         overallScore: { type: Number, min: 0, max: 100, default: null },
         scoreBreakdown: {
           communication: { type: Number, default: null },
@@ -77,6 +76,17 @@ const interviewSchema = new Schema(
           confidence: { type: Number, default: null },
           structure: { type: Number, default: null },
         },
+        executiveSummary: { type: String, default: "" },
+        highlights: [String],
+        stageFeedback: [
+          {
+            stageLabel: String,
+            stageType: String,
+            summary: String,
+            strengths: [String],
+            improvements: [String],
+          },
+        ],
         whatWentWell: [
           { title: String, detail: String, exampleFromInterview: String },
         ],

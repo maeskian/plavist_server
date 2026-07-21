@@ -10,11 +10,11 @@ const pipelineStageSchema = new Schema(
       enum: [
         "verbal_round",
         "code_review_round",
-        "dsa_round",
-        "system_design_round",
-        "design_round", // non-IT: portfolio/graphic design walkthrough
-        "behavioral_round",
-        "cultural_fit_round",
+        // "dsa_round",
+        // "system_design_round",
+        // "design_round", // non-IT: portfolio/graphic design walkthrough
+        // "behavioral_round",
+        // "cultural_fit_round",
       ],
     },
     label: { type: String, required: true }, // recruiter-facing name, editable
