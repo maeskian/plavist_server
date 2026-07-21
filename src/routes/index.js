@@ -1,3 +1,4 @@
+// Mounts all API module routers under /auth, /jobs, /candidates, etc.
 import express from "express";
 import authRoutes from "../modules/auth/Auth.routes.js";
 import userRoutes from "../modules/users/User.routes.js";
@@ -13,6 +14,8 @@ import paymentsRoutes from "../modules/payments/Payments.routes.js";
 import storageRoutes from "../modules/storage/Storage.routes.js";
 import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
 import feedbackRoutes from "../modules/feedback/Feedback.routes.js";
+import pipelineRoutes from "../modules/pipelines/Pipeline.routes.js";
+import interviewsRoutes from "../modules/interviews/Interviews.routes.js";
 
 const router = express.Router();
 
@@ -20,6 +23,8 @@ router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/candidates", candidateRoutes);
 router.use("/interview", interviewRoutes);
+router.use("/interviews", interviewsRoutes);
+router.use("/pipelines", pipelineRoutes);
 router.use("/jobs", jobsRoutes);
 router.use("/application", applicationRoutes);
 router.use("/company", companyRoutes);

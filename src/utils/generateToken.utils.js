@@ -1,3 +1,4 @@
+// Signs a JWT for authenticated API access.
 import jwt from "jsonwebtoken";
 
 const generateToken = ({ id, role, isEmailVerified }) => {

@@ -1,4 +1,4 @@
-/** Read first non-empty env var (trimmed). Supports common naming variants. */
+// Reads S3 credentials and bucket from env (supports common naming variants).
 function envFirst(...keys) {
   for (const key of keys) {
     const value = process.env[key];
@@ -24,7 +24,6 @@ export function isS3Configured() {
   return Boolean(region && accessKeyId && secretAccessKey && bucket);
 }
 
-/** For debugging in production — never exposes secret values. */
 export function getS3ConfigStatus() {
   const cfg = getS3Config();
   return {

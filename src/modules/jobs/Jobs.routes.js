@@ -1,8 +1,8 @@
+// Job HTTP routes.
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
 import { requireProfileReady } from "../../middlewares/candidateGates.middleware.js";
-import { requireActiveJobSlot } from "../../middlewares/subscription.middleware.js";
 import {
   createJob,
   createJobWithAI,
@@ -16,6 +16,8 @@ import {
   getAllJobsAdmin,
   singleJobStat,
 } from "./Jobs.controllers.js";
+import { generatePipeline } from "../pipelines/PipelineGenerate.controller.js";
+import { getPipeline } from "../pipelines/PipelineEdit.controller.js";
 
 const router = Router();
 
@@ -59,5 +61,18 @@ router.put("/:id", verifyToken, verifyRole("admin"), updateJob);
 router.delete("/:id", verifyToken, verifyRole("admin"), deleteJob);
 
 router.get("/:id/stats", verifyToken, verifyRole("admin"), singleJobStat);
+
+router.post(
+  "/:jobId/pipeline/generate",
+  verifyToken,
+  verifyRole("admin"),
+  generatePipeline,
+);
+router.get(
+  "/:jobId/pipeline",
+  verifyToken,
+  verifyRole("admin"),
+  getPipeline,
+);
 
 export default router;

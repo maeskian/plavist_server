@@ -1,3 +1,4 @@
+// Connects MongoDB using MONGODB_URI with a cached connection.
 import mongoose from "mongoose";
 
 let cached = global.__mongooseConn;

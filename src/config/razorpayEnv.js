@@ -1,7 +1,4 @@
-/**
- * Ensures Razorpay key mode matches NODE_ENV so live keys never run locally
- * and test keys never run in production Docker (NODE_ENV=production).
- */
+// Validates Razorpay key mode matches NODE_ENV (live vs test).
 export function assertRazorpayEnvironment() {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
   if (!keyId) {

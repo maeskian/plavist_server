@@ -1,10 +1,10 @@
-// src/config/rateLimit.config.js
+// Express rate limiter for sensitive endpoints (50 requests per 15 minutes).
 import rateLimit from "express-rate-limit";
 
 export const strictLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes window
-  max: 50, // Block after 5 requests
+  windowMs: 15 * 60 * 1000,
+  max: 50,
   message: "Too many requests to this endpoint, please try again later.",
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+  standardHeaders: true,
+  legacyHeaders: false,
 });

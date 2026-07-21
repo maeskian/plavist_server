@@ -1,3 +1,5 @@
+// Company CRUD and listing handlers.
+
 import Company from "../../models/Company.js";
 import { generateSlug } from "../../utils/generateSlug.utils.js";
 import { ensureCompanySubscription } from "../../services/subscription.service.js";
@@ -8,7 +10,6 @@ import {
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
 
-//Controller for getting all companies
 const getAllCompanies = async (req, res) => {
   try {
     const { page = 1, limit = 10, search, size, isActive } = req.query;
@@ -56,7 +57,6 @@ const getAllCompanies = async (req, res) => {
   }
 };
 
-//Controller for getting my company
 const getMyCompany = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -71,7 +71,6 @@ const getMyCompany = async (req, res) => {
   }
 };
 
-//Controller for creating a company
 const createCompany = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -148,7 +147,6 @@ const createCompany = async (req, res) => {
   }
 };
 
-//Controller for updating a company
 const updateCompany = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -175,7 +173,6 @@ const updateCompany = async (req, res) => {
   }
 };
 
-//Controller for deleting a company
 const deleteCompany = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -199,7 +196,6 @@ const deleteCompany = async (req, res) => {
   }
 };
 
-//Controller for getting a company by ID
 const getCompanyById = async (req, res) => {
   try {
     const { id } = req.params;

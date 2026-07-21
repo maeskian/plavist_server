@@ -1,3 +1,4 @@
+// Multer upload handlers and S3 buffer upload middleware for logos, resumes, and videos.
 import multer from "multer";
 import { isS3Configured, getS3ConfigStatus } from "../config/s3.config.js";
 import { buildS3Key, uploadBufferToS3 } from "../services/s3.service.js";
@@ -14,15 +15,19 @@ export const videoUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_VIDEO_SIZE_MB * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith("video/")) return cb(null, true);
+    const mime = (file.mimetype || "").toLowerCase();
+    const name = (file.originalname || "").toLowerCase();
+    if (mime.startsWith("video/")) return cb(null, true);
+    if (name.endsWith(".webm") || name.endsWith(".mp4") || name.endsWith(".mov")) {
+      return cb(null, true);
+    }
+    if (mime === "application/octet-stream" && (name.endsWith(".webm") || name.endsWith(".mp4"))) {
+      return cb(null, true);
+    }
     cb(new Error("Only video files are allowed"));
   },
 });
 
-/**
- * After multer, upload req.file buffer to S3 and set full URL on req.file.
- * @param {"logos"|"resumes"|"applications"} folder
- */
 export function s3UploadMiddleware(folder) {
   return async (req, res, next) => {
     if (!req.file) return next();

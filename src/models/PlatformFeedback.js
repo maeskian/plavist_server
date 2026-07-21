@@ -1,3 +1,4 @@
+// User and candidate feedback submitted after interviews or generally.
 import { Schema, model } from "mongoose";
 
 const platformFeedbackSchema = new Schema(

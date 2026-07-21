@@ -1,11 +1,10 @@
+// Emails talent-pool candidates when a published job matches their skills.
+
 import Candidate from "../models/Candidate.js";
 import Jobs from "../models/Jobs.js";
 import { sendNewJobMatchEmail } from "./mail.service.js";
 import { hasFeature } from "./subscription.service.js";
 
-/**
- * Notify talent-pool candidates when a job is published and skills overlap.
- */
 export const notifyMatchingCandidates = async (jobId) => {
   try {
     const job = await Jobs.findById(jobId).populate("companyId", "name");

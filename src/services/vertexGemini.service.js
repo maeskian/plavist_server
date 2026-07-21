@@ -1,3 +1,5 @@
+// Vertex AI Gemini client for JSON generation, structured output, and TTS.
+
 import { GoogleGenAI } from "@google/genai";
 import {
   safeJsonParse,
@@ -11,18 +13,19 @@ import {
   VERTEX_ANALYSIS_MODEL,
   VERTEX_TTS_MODEL,
 } from "../config/vertexModels.config.js";
+import { RESUME_ANALYSIS_JSON_SCHEMA } from "../config/resumeJsonSchemas.config.js";
 
 export const VERTEX_PROJECT =
   process.env.GCP_PROJECT_ID ||
   process.env.GOOGLE_CLOUD_PROJECT ||
   process.env.GCP_PROJECT ||
   "plavist-mvp";
+
 export const VERTEX_LOCATION =
   process.env.GCP_LOCATION ||
   process.env.GOOGLE_CLOUD_LOCATION ||
   "us-central1";
 
-/** gemini-3.1-flash-lite is on global/us/eu — not us-central1 */
 export const VERTEX_RESUME_TRUST_LOCATION =
   process.env.VERTEX_RESUME_TRUST_LOCATION || "global";
 
@@ -57,19 +60,9 @@ export const stripMarkdownJson = (raw) =>
     .replace(/```\n?/g, "")
     .trim();
 
-/** Strict system instruction for all JSON-mode Gemini calls. */
 export const JSON_ONLY_SYSTEM_INSTRUCTION =
   "You are a JSON-only API. Return ONLY valid JSON. No markdown, no code fences, no explanations.";
 
-/**
- * @param {object} opts
- * @param {string} opts.userPrompt
- * @param {string} [opts.systemInstruction]
- * @param {string} [opts.model]
- * @param {number} [opts.temperature]
- * @param {number} [opts.maxOutputTokens]
- * @param {string} [opts.responseMimeType] e.g. application/json
- */
 export const geminiGenerateContent = async ({
   userPrompt,
   systemInstruction,
@@ -77,7 +70,6 @@ export const geminiGenerateContent = async ({
   temperature = 0.3,
   maxOutputTokens = 4096,
   responseMimeType,
-  stream = true,
 }) => {
   const ai = getVertexAI();
   const config = { temperature, maxOutputTokens };
@@ -119,7 +111,6 @@ export const geminiGenerateContent = async ({
   }
 };
 
-/** Parse structured JSON from Gemini (responseMimeType: application/json). */
 export const geminiGenerateJson = async (opts) => {
   const mergedSystem = opts.systemInstruction
     ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${opts.systemInstruction}`
@@ -171,179 +162,6 @@ export const geminiGenerateJson = async (opts) => {
   }
 };
 
-/** Flat JSON schema for resume-vs-job analysis (no nested objects — reliable parsing). */
-export const RESUME_ANALYSIS_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  propertyOrdering: [
-    "extractedSkills",
-    "experienceLevel",
-    "extractedExperience",
-    "aiScore",
-    "jobRelevanceScore",
-    "jobMatchScore",
-  ],
-  properties: {
-    extractedSkills: {
-      type: "array",
-      items: { type: "string" },
-      maxItems: 40,
-    },
-    experienceLevel: {
-      type: "string",
-      enum: [
-        "internship",
-        "entry-level",
-        "associate",
-        "mid-level",
-        "senior-level",
-      ],
-    },
-    extractedExperience: { type: "string", maxLength: 200 },
-    aiScore: { type: "integer", minimum: 0, maximum: 100 },
-    jobRelevanceScore: { type: "integer", minimum: 0, maximum: 100 },
-    jobMatchScore: { type: "integer", minimum: 0, maximum: 100 },
-  },
-  required: [
-    "extractedSkills",
-    "experienceLevel",
-    "extractedExperience",
-    "aiScore",
-    "jobRelevanceScore",
-    "jobMatchScore",
-  ],
-};
-
-/** Flat schema for recruiter trust scores (ApplicationAnalysis). */
-export const RESUME_TRUST_ANALYSIS_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  propertyOrdering: [
-    "impactScore",
-    "impactJustification",
-    "progressionScore",
-    "progressionJustification",
-    "skillDepthScore",
-    "skillDepthJustification",
-    "environmentFitScore",
-    "environmentFitJustification",
-    "credibilityScore",
-    "credibilityJustification",
-    "overallTrustScore",
-    "executiveSummary",
-  ],
-  properties: {
-    impactScore: { type: "integer", minimum: 0, maximum: 100 },
-    impactJustification: { type: "string", maxLength: 400 },
-    progressionScore: { type: "integer", minimum: 0, maximum: 100 },
-    progressionJustification: { type: "string", maxLength: 400 },
-    skillDepthScore: { type: "integer", minimum: 0, maximum: 100 },
-    skillDepthJustification: { type: "string", maxLength: 400 },
-    environmentFitScore: { type: "integer", minimum: 0, maximum: 100 },
-    environmentFitJustification: { type: "string", maxLength: 400 },
-    credibilityScore: { type: "integer", minimum: 0, maximum: 100 },
-    credibilityJustification: { type: "string", maxLength: 400 },
-    overallTrustScore: { type: "integer", minimum: 0, maximum: 100 },
-    executiveSummary: { type: "string", maxLength: 600 },
-  },
-  required: [
-    "impactScore",
-    "impactJustification",
-    "progressionScore",
-    "progressionJustification",
-    "skillDepthScore",
-    "skillDepthJustification",
-    "environmentFitScore",
-    "environmentFitJustification",
-    "credibilityScore",
-    "credibilityJustification",
-    "overallTrustScore",
-    "executiveSummary",
-  ],
-};
-
-/** Schema for onboarding resume → candidate profile parse. */
-export const RESUME_PROFILE_PARSE_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  propertyOrdering: [
-    "contactPhone",
-    "contactEmail",
-    "skills",
-    "experienceLevel",
-    "experienceYears",
-    "education",
-    "workExperience",
-  ],
-  properties: {
-    contactPhone: { type: "string", maxLength: 20 },
-    contactEmail: { type: "string", maxLength: 120 },
-    skills: {
-      type: "array",
-      items: { type: "string" },
-      maxItems: 50,
-    },
-    experienceLevel: {
-      type: "string",
-      enum: [
-        "internship",
-        "entry-level",
-        "associate",
-        "mid-level",
-        "senior-level",
-      ],
-    },
-    experienceYears: {
-      type: "object",
-      properties: {
-        years: { type: "integer", minimum: 0, maximum: 50 },
-        months: { type: "integer", minimum: 0, maximum: 11 },
-        isFresher: { type: "boolean" },
-      },
-    },
-    education: {
-      type: "array",
-      maxItems: 8,
-      items: {
-        type: "object",
-        properties: {
-          degree: { type: "string" },
-          institution: { type: "string" },
-          graduationYear: { type: "integer" },
-          gradeType: { type: "string" },
-          gradeValue: { type: "number" },
-          description: { type: "string" },
-        },
-      },
-    },
-    workExperience: {
-      type: "array",
-      maxItems: 12,
-      items: {
-        type: "object",
-        properties: {
-          companyName: { type: "string" },
-          role: { type: "string" },
-          startDate: { type: "string" },
-          endDate: { type: "string" },
-          description: { type: "string" },
-          isCurrent: { type: "boolean" },
-        },
-      },
-    },
-  },
-  required: [
-    "contactEmail",
-    "skills",
-    "experienceLevel",
-    "education",
-    "workExperience",
-  ],
-};
-
-/**
- * Gemini call with JSON Schema enforcement — highest first-try success rate.
- */
 export const geminiGenerateStructuredJson = async ({
   userPrompt,
   systemInstruction,
@@ -379,7 +197,6 @@ export const geminiGenerateStructuredJson = async ({
           config,
         });
       } catch (err) {
-        // Model missing in this region — optionally try FAST model once
         if (
           allowModelFallback &&
           model !== VERTEX_FAST_MODEL &&
@@ -440,141 +257,6 @@ export const geminiGenerateStructuredJson = async ({
   throw lastErr;
 };
 
-/**
- * JSON generation with Google Search grounding.
- * Vertex does NOT support responseMimeType: application/json together with googleSearch.
- */
-export const geminiGenerateJsonWithGrounding = async (opts) => {
-  const ai = getVertexAI();
-  const mergedSystem = opts.systemInstruction
-    ? `${JSON_ONLY_SYSTEM_INSTRUCTION}\n${opts.systemInstruction}`
-    : JSON_ONLY_SYSTEM_INSTRUCTION;
-
-  try {
-    const response = await ai.models.generateContent({
-      model: opts.model ?? VERTEX_ANALYSIS_MODEL,
-      contents: opts.userPrompt,
-      config: {
-        temperature: opts.temperature ?? 0.3,
-        maxOutputTokens: opts.maxOutputTokens ?? 8192,
-        systemInstruction: mergedSystem,
-        tools: [{ googleSearch: {} }],
-      },
-    });
-    const text = response.text;
-    if (!text?.trim()) {
-      throw new Error("Empty grounded JSON from Vertex Gemini");
-    }
-    return safeJsonParse(stripMarkdownJson(text));
-  } catch (err) {
-    console.warn(
-      "[Vertex Gemini] Grounded JSON failed, falling back to standard JSON:",
-      err.message,
-    );
-    return geminiGenerateJson(opts);
-  }
-};
-
-/**
- * Streaming version of geminiGenerateContent
- * Returns an async generator that yields text chunks as they arrive
- */
-export const geminiGenerateContentStream = async function* ({
-  userPrompt,
-  systemInstruction,
-  model = VERTEX_TEXT_MODEL,
-  temperature = 0.6,
-  maxOutputTokens = 2048,
-}) {
-  const ai = getVertexAI();
-
-  const config = {
-    temperature,
-    maxOutputTokens,
-  };
-
-  if (systemInstruction) {
-    config.systemInstruction = systemInstruction;
-  }
-
-  try {
-    const stream = await ai.models.generateContentStream({
-      model,
-      contents: userPrompt,
-      config,
-    });
-
-    for await (const chunk of stream) {
-      const text = chunk.text || "";
-      if (text) {
-        yield text; // Send each chunk to the caller
-      }
-    }
-  } catch (err) {
-    console.error("[geminiGenerateContentStream] Error:", err.message);
-    // Yield a fallback message so the stream doesn't die silently
-    yield "\n\n[Sorry, I encountered an issue while generating the response.]";
-  }
-};
-
-/**
- * Groq-shaped helper for interview code: messages[] → single Gemini call.
- */
-export const geminiChatCompletion = async ({
-  messages,
-  temperature = 0.3,
-  max_tokens = 2048,
-  response_format,
-  model = VERTEX_TEXT_MODEL,
-  stream = false, // ← Add this default
-}) => {
-  const systemInstruction = messages
-    .filter((m) => m.role === "system")
-    .map((m) => m.content)
-    .join("\n");
-  const userPrompt = messages
-    .filter((m) => m.role === "user")
-    .map((m) => m.content)
-    .join("\n\n");
-
-  const useJson = response_format?.type === "json_object";
-
-  if (useJson && !stream) {
-    // Keep existing behavior for JSON (safe)
-    const data = await geminiGenerateJson({
-      userPrompt,
-      systemInstruction: systemInstruction || undefined,
-      temperature,
-      maxOutputTokens: max_tokens,
-      model,
-    });
-    return {
-      choices: [{ message: { content: JSON.stringify(data) } }],
-    };
-  }
-
-  if (stream) {
-    // NEW STREAMING PATH
-    return geminiGenerateContentStream({
-      userPrompt,
-      systemInstruction: systemInstruction || undefined,
-      temperature,
-      maxOutputTokens: max_tokens,
-      model,
-    });
-  }
-
-  // Normal non-streaming fallback
-  const text = await geminiGenerateContent({
-    userPrompt,
-    systemInstruction: systemInstruction || undefined,
-    temperature,
-    maxOutputTokens: max_tokens,
-    model,
-  });
-  return { choices: [{ message: { content: text } }] };
-};
-
 function extractAudioBytesFromResponse(response) {
   const part = response?.candidates?.[0]?.content?.parts?.[0];
   if (part?.inlineData?.data) {
@@ -589,7 +271,6 @@ function extractAudioBytesFromResponse(response) {
   throw new Error("TTS response contained no audio inline data");
 }
 
-/** Wrap raw PCM (LINEAR16) from Vertex TTS as a playable WAV for browsers. */
 function pcm16ToWav(pcmBuffer, sampleRate = 24000, channels = 1) {
   const bitsPerSample = 16;
   const blockAlign = channels * (bitsPerSample / 8);
@@ -611,17 +292,12 @@ function pcm16ToWav(pcmBuffer, sampleRate = 24000, channels = 1) {
   return Buffer.concat([header, pcmBuffer]);
 }
 
-/** Remove TTS markup tags so synthesis is faster and cleaner. */
 export const stripTtsMarkup = (text) =>
   String(text || "")
     .replace(/\[[^\]]+\]/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
 
-/**
- * TTS via Vertex Gemini TTS (default gemini-2.5-flash-tts — low latency).
- * Vertex returns LINEAR16 PCM — we wrap as WAV.
- */
 export const convertTextToSpeech = async (text) => {
   const input = stripTtsMarkup(text).substring(0, 2000);
   if (!input) {
@@ -671,7 +347,6 @@ export const convertTextToSpeech = async (text) => {
     return buffer;
   }
 
-  // Default Vertex output: audio/l16; rate=24000; channels=1
   let sampleRate = 24000;
   const rateMatch = mimeType.match(/rate=(\d+)/);
   if (rateMatch) sampleRate = parseInt(rateMatch[1], 10);
@@ -679,5 +354,4 @@ export const convertTextToSpeech = async (text) => {
   return pcm16ToWav(buffer, sampleRate, 1);
 };
 
-/** MIME type to send with convertTextToSpeech output */
 export const TTS_OUTPUT_MIME = "audio/wav";

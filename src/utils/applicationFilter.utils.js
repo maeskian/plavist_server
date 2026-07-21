@@ -1,3 +1,4 @@
+// Builds MongoDB filters for application list queries (skills, scores, search).
 import Candidate from "../models/Candidate.js";
 import ApplicationAnalysis from "../models/ApplicationAnalysis.js";
 
@@ -5,18 +6,13 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Parse comma-separated skill query into normalized search terms. */
-export function parseSkillsQuery(extractedSkills) {
+function parseSkillsQuery(extractedSkills) {
   return String(extractedSkills || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 }
 
-/**
- * Match skill terms against an array field (partial match per term, AND across terms).
- * e.g. "java" matches "javascript"; "java, react" requires both.
- */
 function arraySkillsMatchClause(field, skillTerms) {
   if (!skillTerms.length) return null;
   return {
@@ -26,9 +22,6 @@ function arraySkillsMatchClause(field, skillTerms) {
   };
 }
 
-/**
- * Resolve candidate IDs whose profile skills match all requested terms (partial).
- */
 async function findCandidateIdsMatchingSkills(skillTerms) {
   if (!skillTerms.length) return [];
 
@@ -38,10 +31,6 @@ async function findCandidateIdsMatchingSkills(skillTerms) {
   return Candidate.find(clause).distinct("_id");
 }
 
-/**
- * Skills filter: application.extractedSkills OR linked candidate.profile skills.
- * Supports partial match (java → javascript).
- */
 async function applySkillsFilter(filter, extractedSkills) {
   const skillTerms = parseSkillsQuery(extractedSkills);
   if (!skillTerms.length) return filter;
@@ -91,9 +80,6 @@ function hasScoreBound(minVal, maxVal) {
   );
 }
 
-/**
- * Trust scores live on ApplicationAnalysis — resolve matching applicationIds.
- */
 async function applyTrustScoreFilters(filter, query) {
   const trustRanges = [
     ["overallTrustScore", query.overallTrustScore, query.overallTrustScoreMax],
@@ -143,9 +129,6 @@ async function applyTrustScoreFilters(filter, query) {
   return filter;
 }
 
-/**
- * Build MongoDB filter for application list queries (async — skills use candidate lookup).
- */
 export async function buildApplicationListFilter(query, baseFilter = {}) {
   const {
     search,

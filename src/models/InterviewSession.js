@@ -1,82 +1,24 @@
+// One document per pipeline stage run — reconnects independently per round.
 import { Schema, model } from "mongoose";
-
-export const ROUND_TYPES = {
-  VERBAL: "verbal",
-  CODE_REVIEW: "code_review",
-  DS_ALGO: "ds_algo",
-  DESIGN_VERBAL: "design_verbal",
-  DESIGN_PRACTICAL: "design_practical",
-};
-
-export const ROUND_STATUS = {
-  PENDING: "pending",
-  ACTIVE: "active",
-  SUBMITTED: "submitted",
-  EVALUATED: "evaluated",
-};
 
 const turnSchema = new Schema(
   {
     role: { type: String, enum: ["candidate", "ai"], required: true },
     text: { type: String, required: true },
-    isFollowUp: { type: Boolean, default: false },
-    evaluation: {
-      relevance: { type: Number },
-      depth: { type: Number },
-      clarity: { type: Number },
-      overall: { type: Number },
-    },
   },
   { timestamps: true, _id: false },
 );
 
-const testCaseSchema = new Schema(
+const codeTaskSchema = new Schema(
   {
-    input: { type: String, required: true },
-    expectedOutput: { type: String, required: true },
-    description: { type: String, required: true },
+    title: { type: String, required: true },
+    language: { type: String },
+    code: { type: String },
+    instructions: { type: String },
+    createdAt: { type: Date, default: Date.now },
   },
   { _id: false },
 );
-
-const hiddenTestCaseSchema = new Schema(
-  {
-    input: { type: String, required: true },
-    expectedOutput: { type: String, required: true },
-  },
-  { _id: false },
-);
-
-const roundSchema = new Schema({
-  type: { type: String, enum: Object.values(ROUND_TYPES), required: true },
-  status: {
-    type: String,
-    enum: Object.values(ROUND_STATUS),
-    default: ROUND_STATUS.PENDING,
-  },
-
-  questionText: { type: String, required: true },
-
-  maxFollowUps: { type: Number, default: 0 },
-  followUpsUsed: { type: Number, default: 0 },
-
-  code: { type: String },
-  language: { type: String },
-
-  constraints: { type: String },
-  testCases: [testCaseSchema],
-  hiddenTestCases: [hiddenTestCaseSchema],
-
-  penpotFileUrl: { type: String },
-  designBrief: { type: String },
-
-  turns: [turnSchema],
-
-  evaluation: { type: String },
-
-  startedAt: { type: Date },
-  completedAt: { type: Date },
-});
 
 const interviewSessionSchema = new Schema(
   {
@@ -84,16 +26,54 @@ const interviewSessionSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Interview",
       required: true,
-      unique: true,
+    },
+    stageOrder: { type: Number, required: true },
+    stageType: { type: String, required: true },
+    stageConfig: { type: Schema.Types.Mixed, default: {} },
+    durationMinutes: { type: Number, required: true },
+
+    status: {
+      type: String,
+      enum: ["pending", "in_progress", "completed", "cancelled"],
+      default: "pending",
     },
 
-    rounds: [roundSchema],
+    turns: [turnSchema],
 
-    currentRoundIndex: { type: Number, default: 0 },
+    // code_review_round only
+    codeReviewsRemaining: { type: Number, default: 0 },
+    activeCodeTask: { type: codeTaskSchema, default: null },
+    codeTasks: [codeTaskSchema],
+
+    // dsa_round only
+    dsaProblem: { type: Schema.Types.Mixed, default: null },
+    dsaSubmissions: [
+      {
+        code: String,
+        verdict: String,
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+
+    // system_design_round only
+    canvasSnapshots: [
+      {
+        imageUrl: String,
+        note: String,
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+
+    startedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
   },
-  { timestamps: true },
+  { timestamps: true, versionKey: false },
+);
+
+interviewSessionSchema.index(
+  { interviewId: 1, stageOrder: 1 },
+  { unique: true },
 );
 
 const InterviewSession = model("InterviewSession", interviewSessionSchema);
-
 export default InterviewSession;

@@ -1,3 +1,4 @@
+// Super-admin payment listing and revenue stats.
 import Payment from "../../models/Payment.js";
 import {
   sendSuccessRes,

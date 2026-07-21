@@ -1,0 +1,167 @@
+// JSON schemas for Vertex Gemini structured resume and trust analysis output.
+export const RESUME_ANALYSIS_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "extractedSkills",
+    "experienceLevel",
+    "extractedExperience",
+    "aiScore",
+    "jobRelevanceScore",
+    "jobMatchScore",
+  ],
+  properties: {
+    extractedSkills: {
+      type: "array",
+      items: { type: "string" },
+      maxItems: 40,
+    },
+    experienceLevel: {
+      type: "string",
+      enum: [
+        "internship",
+        "entry-level",
+        "associate",
+        "mid-level",
+        "senior-level",
+      ],
+    },
+    extractedExperience: { type: "string", maxLength: 200 },
+    aiScore: { type: "integer", minimum: 0, maximum: 100 },
+    jobRelevanceScore: { type: "integer", minimum: 0, maximum: 100 },
+    jobMatchScore: { type: "integer", minimum: 0, maximum: 100 },
+  },
+  required: [
+    "extractedSkills",
+    "experienceLevel",
+    "extractedExperience",
+    "aiScore",
+    "jobRelevanceScore",
+    "jobMatchScore",
+  ],
+};
+
+export const RESUME_TRUST_ANALYSIS_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "impactScore",
+    "impactJustification",
+    "progressionScore",
+    "progressionJustification",
+    "skillDepthScore",
+    "skillDepthJustification",
+    "environmentFitScore",
+    "environmentFitJustification",
+    "credibilityScore",
+    "credibilityJustification",
+    "overallTrustScore",
+    "executiveSummary",
+  ],
+  properties: {
+    impactScore: { type: "integer", minimum: 0, maximum: 100 },
+    impactJustification: { type: "string", maxLength: 400 },
+    progressionScore: { type: "integer", minimum: 0, maximum: 100 },
+    progressionJustification: { type: "string", maxLength: 400 },
+    skillDepthScore: { type: "integer", minimum: 0, maximum: 100 },
+    skillDepthJustification: { type: "string", maxLength: 400 },
+    environmentFitScore: { type: "integer", minimum: 0, maximum: 100 },
+    environmentFitJustification: { type: "string", maxLength: 400 },
+    credibilityScore: { type: "integer", minimum: 0, maximum: 100 },
+    credibilityJustification: { type: "string", maxLength: 400 },
+    overallTrustScore: { type: "integer", minimum: 0, maximum: 100 },
+    executiveSummary: { type: "string", maxLength: 600 },
+  },
+  required: [
+    "impactScore",
+    "impactJustification",
+    "progressionScore",
+    "progressionJustification",
+    "skillDepthScore",
+    "skillDepthJustification",
+    "environmentFitScore",
+    "environmentFitJustification",
+    "credibilityScore",
+    "credibilityJustification",
+    "overallTrustScore",
+    "executiveSummary",
+  ],
+};
+
+export const RESUME_PROFILE_PARSE_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  propertyOrdering: [
+    "contactPhone",
+    "contactEmail",
+    "skills",
+    "experienceLevel",
+    "experienceYears",
+    "education",
+    "workExperience",
+  ],
+  properties: {
+    contactPhone: { type: "string", maxLength: 20 },
+    contactEmail: { type: "string", maxLength: 120 },
+    skills: {
+      type: "array",
+      items: { type: "string" },
+      maxItems: 50,
+    },
+    experienceLevel: {
+      type: "string",
+      enum: [
+        "internship",
+        "entry-level",
+        "associate",
+        "mid-level",
+        "senior-level",
+      ],
+    },
+    experienceYears: {
+      type: "object",
+      properties: {
+        years: { type: "integer", minimum: 0, maximum: 50 },
+        months: { type: "integer", minimum: 0, maximum: 11 },
+        isFresher: { type: "boolean" },
+      },
+    },
+    education: {
+      type: "array",
+      maxItems: 8,
+      items: {
+        type: "object",
+        properties: {
+          degree: { type: "string" },
+          institution: { type: "string" },
+          graduationYear: { type: "integer" },
+          gradeType: { type: "string" },
+          gradeValue: { type: "number" },
+          description: { type: "string" },
+        },
+      },
+    },
+    workExperience: {
+      type: "array",
+      maxItems: 12,
+      items: {
+        type: "object",
+        properties: {
+          companyName: { type: "string" },
+          role: { type: "string" },
+          startDate: { type: "string" },
+          endDate: { type: "string" },
+          description: { type: "string" },
+          isCurrent: { type: "boolean" },
+        },
+      },
+    },
+  },
+  required: [
+    "contactEmail",
+    "skills",
+    "experienceLevel",
+    "education",
+    "workExperience",
+  ],
+};

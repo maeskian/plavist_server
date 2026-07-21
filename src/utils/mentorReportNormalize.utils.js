@@ -1,8 +1,4 @@
-/**
- * Normalize LLM mentor report payloads before MongoDB save.
- * Gemini occasionally returns array fields as JS-literal strings.
- */
-
+// Normalizes LLM mentor report payloads into a Mongoose-safe document shape.
 function tryParseLooseJson(text) {
   const trimmed = String(text || "").trim();
   if (!trimmed) return null;
@@ -17,12 +13,9 @@ function tryParseLooseJson(text) {
   for (const attempt of attempts) {
     try {
       return JSON.parse(attempt);
-    } catch {
-      // continue
-    }
+    } catch {}
   }
 
-  // JS object-literal arrays (single quotes, unquoted keys) from fallback models
   if (/^[\[{]/.test(trimmed)) {
     try {
       // eslint-disable-next-line no-new-func
@@ -90,10 +83,6 @@ function clampScore(n) {
   return Math.max(0, Math.min(100, Math.round(num)));
 }
 
-/**
- * @param {Record<string, unknown>} raw - Parsed JSON from Gemini
- * @returns {object} Mongoose-safe mentor report document
- */
 export function normalizeMentorReportData(raw) {
   const data = raw && typeof raw === "object" ? raw : {};
 
@@ -138,11 +127,12 @@ export function normalizeMentorReportData(raw) {
       if (!item || typeof item !== "object") return null;
       const question = String(item.question || "").trim();
       if (!question) return null;
+      const score = clampScore(item.score);
       return {
         question,
         yourAnswer: String(item.yourAnswer || "").trim(),
         feedback: String(item.feedback || "").trim(),
-        score: clampScore(item.score) ?? 0,
+        ...(score != null ? { score } : {}),
       };
     }),
     actionPlan: normalizeObjectList(data.actionPlan, (item) => {

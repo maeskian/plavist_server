@@ -1,3 +1,4 @@
+// Recruiter subscription gates for job slots, AI interviews, and application views.
 import Company from "../models/Company.js";
 import { sendErrorRes } from "../utils/sendResponse.utils.js";
 import {

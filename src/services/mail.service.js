@@ -1,5 +1,4 @@
-// Plavist Email Service — minimal monochrome templates (matches plavist_client)
-// AWS SES Integration replacing legacy Brevo configuration
+// Sends transactional emails via AWS SES with Plavist-branded HTML templates.
 
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
@@ -11,9 +10,6 @@ dotenv.config();
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// AWS SES Core Transport (Replaces old Brevo API Fetch Call)
-
-// Initialize AWS SES client targeting Europe (Stockholm)
 const sesClient = new SESClient({
   region: "eu-north-1",
   credentials: {
@@ -34,7 +30,6 @@ const awsSesSend = async ({ to, subject, html, replyTo }) => {
   const senderEmail = getSenderEmail();
   const senderName = process.env.EMAIL_SENDER_NAME || "Plavist";
 
-  // Build the SES structural input parameters
   const params = {
     Destination: {
       ToAddresses: [to],
@@ -51,7 +46,6 @@ const awsSesSend = async ({ to, subject, html, replyTo }) => {
         Data: subject,
       },
     },
-    // Formatted cleanly: "Plavist <no-reply@plavist.com>"
     Source: `${senderName} <${senderEmail}>`,
   };
 
@@ -69,17 +63,6 @@ const awsSesSend = async ({ to, subject, html, replyTo }) => {
   }
 };
 
-export const assertSESConfigured = () => {
-  if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
-    throw new Error(
-      "Critical AWS IAM credential configuration values are missing.",
-    );
-  }
-  getSenderEmail();
-  return true;
-};
-
-/** Monochrome palette — plavist_client dark default (no white surfaces) */
 const BRAND = {
   bg: "#0a0a0a",
   card: "#141414",
@@ -96,7 +79,6 @@ const BRAND = {
 const getFrontendUrl = () =>
   (process.env.FRONTEND_URL || "https://plavist.com").replace(/\/$/, "");
 
-/** White logo (plavist_client default dark theme) — inlined for email clients */
 let _logoDataUri = null;
 function getLogoDataUri() {
   if (_logoDataUri) return _logoDataUri;
@@ -118,10 +100,6 @@ const escapeHtml = (value) =>
     .replace(/"/g, "&quot;");
 
 const currentYear = () => new Date().getFullYear();
-
-// ============================================================================
-// Layout primitives
-// ============================================================================
 
 function emailHeader() {
   const logoSrc = getLogoDataUri();
@@ -247,9 +225,6 @@ function emailFooter(note = "") {
     </table>`;
 }
 
-/**
- * @param {{ eyebrow?: string, title: string, bodyHtml: string, footerNote?: string }} opts
- */
 function emailLayout({ eyebrow, title, bodyHtml, footerNote }) {
   return `
 <!DOCTYPE html>
@@ -282,9 +257,6 @@ function emailLayout({ eyebrow, title, bodyHtml, footerNote }) {
 </html>`;
 }
 
-// ============================================================================
-// 1. OTP / Email verification
-// ============================================================================
 export const sendOtpEmail = async (
   email,
   otp,
@@ -321,9 +293,6 @@ export const sendOtpEmail = async (
   });
 };
 
-// ============================================================================
-// 2. Job-specific interview invitation
-// ============================================================================
 export const sendInterviewInviteEmail = async ({
   to,
   candidateName,
@@ -385,48 +354,6 @@ export const sendInterviewInviteEmail = async ({
   });
 };
 
-// ============================================================================
-// 3. General interview invitation (talent pool)
-// ============================================================================
-export const sendGeneralInterviewInviteEmail = async ({
-  to,
-  candidateName,
-  interviewUrl,
-}) => {
-  const body = `
-    ${emailParagraph(`Hi <strong>${escapeHtml(candidateName)}</strong>,`)}
-    ${emailParagraph(
-    "Complete your general assessment interview to join the Plavist talent pool and get matched with roles that fit your profile.",
-  )}
-    ${emailPanel(
-    '<strong style="font-weight:600;">After you pass</strong><br />' +
-    emailList(
-      [
-        "Browse published jobs and apply in one click",
-        "Receive alerts when new roles match your skills",
-        "Access AI mentor feedback on your interviews",
-      ],
-      false,
-    ),
-  )}
-    ${emailButton(interviewUrl, "Start general interview")}
-    ${emailMuted("Takes about 15–20 minutes. Link valid for 7 days.")}
-  `;
-
-  await awsSesSend({
-    to,
-    subject: "Complete your Plavist general interview",
-    html: emailLayout({
-      eyebrow: "Talent pool",
-      title: "General assessment",
-      bodyHtml: body,
-    }),
-  });
-};
-
-// ============================================================================
-// 4. Interview completed (candidate)
-// ============================================================================
 export const sendInterviewCompleteEmail = async ({
   to,
   candidateName,
@@ -468,9 +395,6 @@ export const sendInterviewCompleteEmail = async ({
   });
 };
 
-// ============================================================================
-// 5. AI analysis ready
-// ============================================================================
 export const sendAnalysisReadyEmail = async ({
   to,
   userName,
@@ -525,9 +449,6 @@ export const sendAnalysisReadyEmail = async ({
   });
 };
 
-// ============================================================================
-// 6. Candidate welcome
-// ============================================================================
 export const sendCandidateWelcomeEmail = async ({
   to,
   candidateName,
@@ -566,9 +487,6 @@ export const sendCandidateWelcomeEmail = async ({
   });
 };
 
-// ============================================================================
-// 7. Recruiter welcome
-// ============================================================================
 export const sendRecruiterWelcomeEmail = async ({
   to,
   recruiterName,
@@ -616,9 +534,6 @@ export const sendRecruiterWelcomeEmail = async ({
   });
 };
 
-// ============================================================================
-// 8. Application received
-// ============================================================================
 export const sendApplicationReceivedEmail = async ({
   to,
   candidateName,
@@ -659,9 +574,6 @@ export const sendApplicationReceivedEmail = async ({
   });
 };
 
-// ============================================================================
-// 9. Offer / hire notification
-// ============================================================================
 export const sendOfferEmail = async ({
   to,
   candidateName,
@@ -702,10 +614,6 @@ export const sendOfferEmail = async ({
     }),
   });
 };
-
-// ============================================================================
-// Flow emails (pass / fail / match / rejection)
-// ============================================================================
 
 const simpleEmail = async ({
   to,
@@ -845,7 +753,6 @@ export const sendRejectionWithReportEmail = async ({
 export default {
   sendOtpEmail,
   sendInterviewInviteEmail,
-  sendGeneralInterviewInviteEmail,
   sendInterviewCompleteEmail,
   sendAnalysisReadyEmail,
   sendCandidateWelcomeEmail,
@@ -858,5 +765,4 @@ export default {
   sendSkillFailEmail,
   sendNewJobMatchEmail,
   sendRejectionWithReportEmail,
-  assertSESConfigured,
 };

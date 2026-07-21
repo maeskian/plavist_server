@@ -1,3 +1,4 @@
+// Restricts routes to users whose req.user.role is in allowedRoles.
 const verifyRole = (...allowedRoles) => {
   return (req, res, next) => {
     if (!req.user) {

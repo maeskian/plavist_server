@@ -1,3 +1,5 @@
+// Skills search handler.
+
 import Skill from "../../models/Skills.js";
 import {
   sendSuccessRes,

@@ -1,7 +1,4 @@
-/**
- * India-market pricing (INR). Amounts in paise for Razorpay (×100).
- * Free | Growth (₹2999, 14-day trial) | Pro (₹6999)
- */
+// Recruiter subscription plans, candidate payment types, and plan ID helpers.
 export const RECRUITER_TRIAL_DAYS =
   Number(process.env.RECRUITER_TRIAL_DAYS) || 14;
 
@@ -15,19 +12,20 @@ export const RECRUITER_PLANS = {
     billingPeriodDays: 30,
     trialDays: 0,
     limits: {
-      activeJobs: 1,
-      resumeAnalysesPerMonth: 30,
-      aiInterviewsPerMonth: 2,
-      applicationsPerMonth: 10000,
+      activeJobs: 2,
+      resumeAnalysesPerMonth: 100,
+      aiInterviewsPerMonth: 5,
+      applicationsPerMonth: 200,
       aiJobInterviews: true,
       talentPoolJobAlerts: false,
       aiJobCreation: true,
     },
     features: [
-      "1 active job posting",
+      "2 active job postings",
       "30 AI resume analyses / month",
-      "2 AI interviews / month",
+      "5 AI interviews / month",
       "AI job creation",
+      "Talent pool email alerts",
     ],
   },
   recruiter_growth: {
@@ -40,23 +38,27 @@ export const RECRUITER_PLANS = {
     billingInterval: "monthly",
     trialDays: RECRUITER_TRIAL_DAYS,
     limits: {
-      activeJobs: 3,
+      activeJobs: 5,
       resumeAnalysesPerMonth: 300,
-      aiInterviewsPerMonth: 20,
-      applicationsPerMonth: 10000,
+      aiInterviewsPerMonth: 30,
+      applicationsPerMonth: 500,
       aiJobInterviews: true,
       talentPoolJobAlerts: true,
       aiJobCreation: true,
     },
     trialLimits: {
-      activeJobs: 1,
-      resumeAnalysesPerMonth: 50,
-      aiInterviewsPerMonth: 3,
+      activeJobs: 5,
+      resumeAnalysesPerMonth: 300,
+      aiInterviewsPerMonth: 30,
+      applicationsPerMonth: 500,
+      aiJobInterviews: true,
+      talentPoolJobAlerts: true,
+      aiJobCreation: true,
     },
     features: [
-      "3 active job postings",
+      "5 active job postings",
       "300 AI resume analyses / month",
-      "20 AI interviews / month",
+      "30 AI interviews / month",
       "AI resume scoring & shortlist",
       "Job-specific AI interviews",
       "Talent pool email alerts",
@@ -74,17 +76,17 @@ export const RECRUITER_PLANS = {
     trialDays: 0,
     limits: {
       activeJobs: 10,
-      resumeAnalysesPerMonth: 1000,
-      aiInterviewsPerMonth: 50,
-      applicationsPerMonth: 10000,
+      resumeAnalysesPerMonth: 600,
+      aiInterviewsPerMonth: 60,
+      applicationsPerMonth: 600,
       aiJobInterviews: true,
       talentPoolJobAlerts: true,
       aiJobCreation: true,
     },
     features: [
       "10 active job postings",
-      "1,000 AI resume analyses / month",
-      "50 AI interviews / month",
+      "600 AI resume analyses / month",
+      "60 AI interviews / month",
       "Everything in Growth",
       "Priority support",
     ],
@@ -147,7 +149,6 @@ export const getRecruiterPlan = (planId) => {
 
 export const PAID_RECRUITER_PLAN_IDS = ["recruiter_growth", "recruiter_pro"];
 
-/** During Growth trial, use trialLimits instead of full plan limits. */
 export const getEffectiveLimits = (sub, plan) => {
   const base = plan?.limits || RECRUITER_PLANS.starter.limits;
   if (sub?.status === "trialing" && plan?.trialLimits) {
@@ -160,5 +161,3 @@ export const getRazorpayPlanIdForGrowth = () =>
   process.env.RAZORPAY_PLAN_RECRUITER_GROWTH ||
   process.env.RAZORPAY_PLAN_RECRUITER_PRO ||
   "";
-
-export const getRazorpayPlanIdForRecruiter = getRazorpayPlanIdForGrowth;

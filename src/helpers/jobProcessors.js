@@ -1,3 +1,5 @@
+// BullMQ job handlers for resume analysis, final interview scoring, and mentor reports.
+
 import Jobs from "../models/Jobs.js";
 import { resolveFileBuffer } from "../utils/fileStorage.utils.js";
 import { withTimeout } from "../utils/asyncTimeout.utils.js";
@@ -10,7 +12,6 @@ import ApplicationAnalysis from "../models/ApplicationAnalysis.js";
 import Company from "../models/Company.js";
 import {
   generateConversationAnalysis,
-  scoreCandidateAnswer,
 } from "../services/AiInterviewConversation.js";
 import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
 import {
@@ -18,7 +19,6 @@ import {
   getMentorAnalysisPolicy,
   isMentorReportIncomplete,
 } from "../services/AiCandidateMentorAnalysis.service.js";
-import { sendAnalysisReadyEmail } from "../services/mail.service.js";
 import {
   GENERAL_PASS_SCORE,
   SKILL_PASS_TECH_SCORE,
@@ -26,13 +26,15 @@ import {
   JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
 import { emailQueue } from "./queues.js";
-import { sessionToConversationMessages } from "../utils/interviewSessionMessages.utils.js";
+import {
+  sessionToConversationMessages,
+  sessionCodeTasksSummary,
+} from "../utils/interviewSessionMessages.utils.js";
 import {
   assertCanRunResumeAnalysis,
   incrementResumeAnalysisUsage,
 } from "../services/subscription.service.js";
 
-/** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
 export async function deriveInterviewPassOutcome(interview) {
   const overallScore = interview.aiAnalysis?.overallScore ?? 0;
 
@@ -51,7 +53,6 @@ export async function deriveInterviewPassOutcome(interview) {
     };
   }
 
-  // coding | verbal | job_specific
   let resumeMatch = 0;
   if (interview.applicationId) {
     const application = await Application.findById(interview.applicationId);
@@ -63,10 +64,6 @@ export async function deriveInterviewPassOutcome(interview) {
   return { passed, overallScore };
 }
 
-/**
- * Ensure mentor analysis exists or is being generated for an analyzed interview.
- * Returns true if generation was kicked off.
- */
 export async function ensureCandidateMentorAnalysis(interview) {
   const mentorStatus = interview.candidateMentorAnalysis?.status;
 
@@ -74,7 +71,6 @@ export async function ensureCandidateMentorAnalysis(interview) {
     return false;
   }
 
-  // Re-run if a "ready" report is missing coaching sections (common after truncated JSON).
   const readyButIncomplete =
     mentorStatus === "ready" &&
     isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
@@ -275,11 +271,13 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   }
 }
 
-//Controller to process the final analysis of the interview
 export async function processFinalAnalysis({ interviewId }) {
   try {
     const interview = await Interview.findById(interviewId)
-      .populate("jobId", "title description experienceLevel skills")
+      .populate(
+        "jobId",
+        "title description experienceLevel skills mode workType type",
+      )
       .populate("companyId", "name");
 
     if (!interview) {
@@ -311,6 +309,11 @@ export async function processFinalAnalysis({ interviewId }) {
       settings: aiSettings?.finalAnalyser || null,
       skills: Array.isArray(job.skills) ? job.skills : [],
       jobDescription: job.description || "",
+      jobMode: job.mode || "",
+      jobWorkType: job.workType || "",
+      jobType: job.type || "",
+      codeTasksSummary: sessionCodeTasksSummary(session),
+      interviewType: interview.interviewType || "",
     });
 
     interview.aiAnalysis = {
@@ -339,7 +342,6 @@ export async function processFinalAnalysis({ interviewId }) {
         analysisData.technicalScore ?? analysisData.overallScore ?? 0;
       passed = techScore >= SKILL_PASS_TECH_SCORE;
     } else {
-      // coding | verbal | job_specific
       const application = interview.applicationId
         ? await Application.findById(interview.applicationId)
         : null;
@@ -435,7 +437,7 @@ export async function processCandidateMentorAnalysis({
     console.log(`${logPrefix} — start`);
 
     const interview = await Interview.findById(interviewId)
-      .populate("jobId", "title skills")
+      .populate("jobId", "title description experienceLevel skills")
       .populate("companyId", "name");
 
     if (!interview) {
@@ -466,6 +468,12 @@ export async function processCandidateMentorAnalysis({
       throw new Error("No session turns for mentor analysis");
     }
 
+    let aiSettings = null;
+    if (interview.companyId) {
+      const companyId = interview.companyId._id || interview.companyId;
+      aiSettings = await AiSettings.findOne({ companyId });
+    }
+
     const job = interview.jobId || {};
     const skills =
       interview.metadata?.skillsCovered ||
@@ -483,6 +491,10 @@ export async function processCandidateMentorAnalysis({
       skills,
       messages,
       hideOutcome: policy.hideOutcome,
+      jobDescription: job.description || "",
+      experienceLevel: job.experienceLevel || "",
+      codeTasksSummary: sessionCodeTasksSummary(session),
+      settings: aiSettings?.finalAnalyser || null,
     });
 
     const jobTitle =
@@ -532,97 +544,5 @@ export async function processCandidateMentorAnalysis({
     await Interview.findByIdAndUpdate(interviewId, {
       $set: { "candidateMentorAnalysis.status": "failed" },
     }).catch(() => {});
-  }
-}
-
-export async function processScoringAnalysis({ interviewId }) {
-  if (!interviewId) {
-    console.error("[AnswerScoring] No interviewId provided");
-    return false;
-  }
-
-  try {
-    console.log(`[AnswerScoring] Starting for interview: ${interviewId}`);
-
-    const [session, interview] = await Promise.all([
-      InterviewSession.findOne({ interviewId }),
-      Interview.findById(interviewId),
-    ]);
-
-    const turns = [];
-    for (const round of session?.rounds || []) {
-      for (const turn of round.turns || []) {
-        turns.push(turn);
-      }
-    }
-
-    if (!turns.length) {
-      console.log(`[AnswerScoring] No session turns found for ${interviewId}`);
-      return false;
-    }
-
-    let scoredCount = 0;
-
-    for (let i = 0; i < turns.length; i++) {
-      const msg = turns[i];
-
-      if (
-        msg.role === "candidate" &&
-        i + 1 < turns.length &&
-        turns[i + 1].role === "ai"
-      ) {
-        const candidateAnswer = msg.text?.trim();
-        const aiMessage = turns[i + 1];
-
-        let lastQuestion = "";
-        for (let j = i - 1; j >= 0; j--) {
-          if (turns[j].role === "ai" && !turns[j].isFollowUp) {
-            lastQuestion = turns[j].text;
-            break;
-          }
-        }
-
-        if (!candidateAnswer || !lastQuestion) {
-          continue;
-        }
-
-        const evaluation = await scoreCandidateAnswer({
-          lastQuestion,
-          candidateAnswer,
-          interviewType: interview?.interviewType || "job_specific",
-        });
-
-        if (evaluation) {
-          aiMessage.evaluation = evaluation;
-          scoredCount++;
-        }
-
-        console.log(
-          `[AnswerScoring] Scored Q&A #${scoredCount} | Overall: ${evaluation?.overall}`,
-        );
-      }
-    }
-
-    await session.save();
-
-    await Interview.updateOne(
-      { _id: interviewId },
-      {
-        $set: {
-          "metadata.answersScored": true,
-          "metadata.scoredAt": new Date(),
-        },
-      },
-    );
-
-    console.log(
-      `[AnswerScoring] ✅ Completed. Scored ${scoredCount} answers for interview ${interviewId}`,
-    );
-
-    return true;
-  } catch (error) {
-    console.error("[AnswerScoring] ❌ Failed:", error.message);
-    if (error.stack) console.error(error.stack);
-    return false;
   }
 }

@@ -1,9 +1,7 @@
-import Application from "../../models/Application.js";
+// Interview lifecycle, stats, TTS, and transcript endpoints.
+// Invite/create lives in interviews/InterviewCreate.controller.js (pipeline-aware).
 import Interview from "../../models/Interview.js";
 import Company from "../../models/Company.js";
-import AiSettings, {
-  DEFAULT_INTERVIEW_SETTINGS,
-} from "../../models/AiSettings.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -11,139 +9,22 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import {
   finalAnalysisQueue,
-  answerScoringQueue,
   emailQueue,
 } from "../../helpers/queues.js";
 
-import InterviewConversation from "../../models/InterviewConversation.js";
-import {
-  generateInterviewerResponse,
-  generateInterviewGreeting,
-  generateInterviewSession,
-} from "../../services/AiInterviewConversation.js";
 import {
   convertTextToSpeech,
   TTS_OUTPUT_MIME,
 } from "../../services/vertexGemini.service.js";
-import { parseInterviewState } from "../../utils/interviewState.utils.js";
-import Candidate from "../../models/Candidate.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
-import {
-  assertCanScheduleInterview,
-  incrementInterviewScheduledUsage,
-} from "../../services/subscription.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
-import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
-import { runTestCase, LANGUAGE_MAP } from "../../services/judge0.service.js";
+import {
+  sessionToConversationMessages,
+  migrateLegacySession,
+} from "../../utils/interviewSessionMessages.utils.js";
+import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
+import { scheduleInterview } from "../interviews/InterviewCreate.controller.js";
 
-const getEffectiveInterviewSettings = (settings) => ({
-  ...DEFAULT_INTERVIEW_SETTINGS,
-  ...(settings || {}),
-});
-
-const resolveInterviewTypeFromJobCategory = (jobCategory) =>
-  jobCategory === "design" ? "verbal" : "coding";
-
-//Controller for scheduling an interview
-const scheduleInterview = async (applicationId, options = {}) => {
-  try {
-    const { scheduledAt, interviewNotes } = options;
-    const application = await Application.findById(applicationId)
-      .populate("jobId")
-      .populate("companyId", "name");
-
-    if (!application) {
-      console.error(`[AutoSchedule] Application ${applicationId} not found`);
-      return { success: false, error: "Application not found" };
-    }
-
-    const job = application.jobId;
-    const companyName = application.companyId?.name || "Company";
-
-    const existingInterview = await Interview.findOne({
-      applicationId,
-      status: { $in: ["pending", "in_progress"] },
-    });
-
-    if (existingInterview) {
-      console.error(
-        `[AutoSchedule] Interview for application ${applicationId} already exists`,
-      );
-      return {
-        success: true,
-        alreadyExists: true,
-        interviewUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${existingInterview.token}`,
-      };
-    }
-
-    const quotaCheck = await assertCanScheduleInterview(job.companyId);
-    if (!quotaCheck.allowed) {
-      return {
-        success: false,
-        error: quotaCheck.message,
-        code: quotaCheck.code,
-      };
-    }
-
-    // Load AI settings for this company (if any)
-    const aiSettings = await AiSettings.findOne({ companyId: job.companyId });
-    const timeLimitMinutes = aiSettings?.interview?.timeLimitMinutes || 30;
-
-    const jobCategory = application.type || job.type || "coding";
-    const interviewType = resolveInterviewTypeFromJobCategory(jobCategory);
-
-    application.status = "ai_interview_scheduled";
-    await application.save();
-
-    const newInterview = await Interview.create({
-      applicationId,
-      jobId: job._id,
-      companyId: job.companyId,
-      candidateId: application.candidateId,
-      candidateName: application.applicantName,
-      candidateEmail: application.applicantEmail,
-      candidatePhone: application.applicantPhoneNumber || "",
-      interviewType,
-      scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
-      interviewNotes: interviewNotes || "",
-      timeLimitMinutes,
-      status: "pending",
-    });
-
-    const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${newInterview.token}`;
-
-    try {
-      await emailQueue.add("send-interview-invite", {
-        to: application.applicantEmail,
-        candidateName: application.applicantName,
-        jobTitle: job.title,
-        companyName,
-        interviewUrl,
-        scheduledAt,
-        jobDescription: job.description,
-      });
-    } catch (emailError) {
-      console.error(
-        `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
-      );
-    }
-
-    await incrementInterviewScheduledUsage(job.companyId);
-
-    return {
-      success: true,
-      interviewUrl,
-      token: newInterview.token,
-      candidateName: application.applicantName,
-      candidateEmail: application.applicantEmail,
-    };
-  } catch (error) {
-    console.error("[AutoSchedule] Error:", error);
-    return { success: false, error: error.message };
-  }
-};
-
-//Controller for getting all interviews
 const getAllInterviews = async (req, res) => {
   try {
     const {
@@ -189,7 +70,6 @@ const getAllInterviews = async (req, res) => {
 
     const total = await Interview.countDocuments(filter);
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -213,7 +93,6 @@ const getAllInterviews = async (req, res) => {
   }
 };
 
-//Controller for getting company interviews
 const getCompanyInterviews = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -253,7 +132,6 @@ const getCompanyInterviews = async (req, res) => {
       ...filter,
     });
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -274,482 +152,6 @@ const getCompanyInterviews = async (req, res) => {
   } catch (error) {
     console.error("Error in getCompanyInterviews controller:", error);
     sendErrorRes(res, 500, error, "Failed to fetch company  interviews");
-  }
-};
-
-// Controller for fetching interview details for a candidate-facing token
-const getInterviewDetailsByToken = async (req, res) => {
-  try {
-    const { token } = req.params;
-
-    const existingInterview = await Interview.findOne({ token })
-      .populate("jobId", "title description experienceLevel skills")
-      .populate("companyId", "name");
-
-    if (!existingInterview) {
-      return sendErrorRes(
-        res,
-        404,
-        null,
-        "Interview not found or expired interview link",
-      );
-    }
-
-    const [conversation, aiSettings] = await Promise.all([
-      InterviewConversation.findOne({
-        interviewId: existingInterview._id.toString(),
-      }),
-      AiSettings.findOne({
-        companyId:
-          existingInterview.companyId?._id || existingInterview.companyId,
-      }),
-    ]);
-
-    const interviewSettings = getEffectiveInterviewSettings(
-      aiSettings?.interview,
-    );
-
-    // ============================
-    // NEW: Interview Session Handling
-    // ============================
-    let interviewSession = await InterviewSession.findOne({
-      interviewId: existingInterview._id,
-    });
-
-    // Create session if it doesn't exist (first time loading)
-    if (!interviewSession) {
-      console.log(
-        `[Interview] Creating new InterviewSession for ${existingInterview._id}`,
-      );
-
-      interviewSession = await generateInterviewSession({
-        interviewId: existingInterview._id,
-        jobTitle: existingInterview.jobId?.title,
-        jobDescription: existingInterview.jobId?.description,
-        experienceLevel: existingInterview.jobId?.experienceLevel,
-        skills: existingInterview.jobId?.skills || [],
-        companyName: existingInterview.companyId?.name || "Plavist",
-        settings: interviewSettings,
-        interviewType: existingInterview.interviewType || "job_specific",
-      });
-
-      console.log("This is the resposen from: ", interviewSession);
-    }
-
-    // Calculate time
-    const isCompleted =
-      existingInterview.status === "completed" ||
-      existingInterview.status === "analyzed";
-
-    const elapsedMinutes = existingInterview.startedAt
-      ? Math.max(
-          0,
-          Math.floor(
-            (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-              60000,
-          ),
-        )
-      : 0;
-
-    const remainingTimeMinutes = existingInterview.startedAt
-      ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
-      : interviewSettings.timeLimitMinutes;
-
-    // Existing askedQuestions logic
-    const askedQuestions = (conversation?.messages || [])
-      .filter(
-        (message) =>
-          message.role === "ai" &&
-          (message.type === "question" ||
-            message.type === "followup" ||
-            message.type === "verbal"),
-      )
-      .map((message, index) => ({
-        questionNumber: index + 1,
-        type: message.type,
-        content: message.content,
-        timestamp: message.timestamp,
-      }));
-
-    // const isCompleted =
-    //   existingInterview.status === "completed" ||
-    //   existingInterview.status === "analyzed";
-    // const elapsedMinutes = existingInterview.startedAt
-    //   ? Math.max(
-    //       0,
-    //       Math.floor(
-    //         (Date.now() - new Date(existingInterview.startedAt).getTime()) /
-    //           60000,
-    //       ),
-    //     )
-    //   : 0;
-    // const remainingTimeMinutes = existingInterview.startedAt
-    //   ? Math.max(existingInterview.timeLimitMinutes - elapsedMinutes, 0)
-    //   : interviewSettings.timeLimitMinutes;
-
-    return sendSuccessRes(res, 200, "Interview details fetched successfully", {
-      interview: {
-        id: existingInterview._id,
-        token: existingInterview.token,
-        candidateName: existingInterview.candidateName,
-        jobTitle:
-          existingInterview.interviewType === "general"
-            ? "General Skills Interview"
-            : existingInterview.interviewType === "skill_based"
-              ? "Skill Assessment Interview"
-              : existingInterview.jobId?.title || "Interview",
-        interviewType: existingInterview.interviewType || "job_specific",
-        companyName: existingInterview.companyId?.name || "Plavist",
-        status: existingInterview.status,
-        state: existingInterview.status,
-        hasStarted: Boolean(existingInterview.startedAt),
-        isCompleted,
-        isAnalyzed: existingInterview.status === "analyzed",
-        questionsAsked: existingInterview.questionsAsked,
-        startedAt: existingInterview.startedAt,
-        completedAt: existingInterview.completedAt,
-        createdAt: existingInterview.createdAt,
-      },
-      settings: {
-        maxQuestions: interviewSettings.maxQuestions,
-        timeLimitMinutes: existingInterview.timeLimitMinutes,
-        difficulty: interviewSettings.difficulty,
-        behaviour: interviewSettings.behaviour,
-        followUpEnabled: interviewSettings.followUpEnabled,
-        maxFollowUps: interviewSettings.maxFollowUps,
-        usingDefaults: !aiSettings,
-      },
-      progress: {
-        elapsedMinutes,
-        remainingTimeMinutes,
-      },
-      session: {
-        // ← NEW: Send full session to frontend
-        questions: interviewSession.questions,
-        currentQuestionId: interviewSession.currentQuestionId,
-      },
-      askedQuestions,
-      messages: conversation?.messages || [],
-    });
-  } catch (error) {
-    console.error("Error in getInterviewDetailsByToken controller:", error);
-    sendErrorRes(res, 500, error, "Failed to fetch interview details");
-  }
-};
-
-// Controller for the main conversation endpoint — supports general + job_specific + skill_based
-const handleInterviewConversation = async (req, res) => {
-  try {
-    const { token } = req.params;
-    const message = (req.body?.message || "").trim();
-
-    // Added .lean() to make the initial lookup highly responsive
-    const existingInterview = await Interview.findOne({ token })
-      .populate("jobId", "title description experienceLevel skills")
-      .populate("companyId", "name");
-
-    if (!existingInterview) {
-      return sendErrorRes(
-        res,
-        404,
-        null,
-        "Interview not found or link expired",
-      );
-    }
-
-    if (["completed", "analyzed"].includes(existingInterview.status)) {
-      return sendErrorRes(
-        res,
-        410,
-        null,
-        "This interview has already been completed",
-      );
-    }
-
-    const interviewType = existingInterview.interviewType || "job_specific";
-    const isGeneral = interviewType === "general";
-    const isSkillBased = interviewType === "skill_based";
-
-    // OPTIMIZATION: Extract cached settings safely (handling empty objects)
-    let candidateContext = existingInterview.cachedContext?.candidateContext;
-    let interviewSettings = existingInterview.cachedContext?.interviewSettings;
-
-    if (!candidateContext?.skills || !interviewSettings) {
-      console.log("[Interview] Building fresh cache...");
-
-      const [aiSettingsDoc, candidate] = await Promise.all([
-        AiSettings.findOne({
-          companyId:
-            existingInterview.companyId?._id || existingInterview.companyId,
-        }).lean(),
-        isGeneral || isSkillBased
-          ? Candidate.findById(existingInterview.candidateId)
-              .select("skills experienceLevel workExperience education")
-              .lean()
-          : Promise.resolve(null),
-      ]);
-
-      interviewSettings = getEffectiveInterviewSettings(
-        aiSettingsDoc?.interview,
-      );
-
-      if (isGeneral || isSkillBased) {
-        candidateContext = {
-          skills:
-            candidate?.skills ||
-            existingInterview.metadata?.skillsCovered ||
-            [],
-          experienceLevel:
-            candidate?.experienceLevel ||
-            existingInterview.jobId?.experienceLevel ||
-            null,
-          workExperience: candidate?.workExperience || [],
-          education: candidate?.education || [],
-        };
-      } else {
-        candidateContext = {
-          skills: existingInterview.jobId?.skills || [],
-          experienceLevel: existingInterview.jobId?.experienceLevel || null,
-          workExperience: [],
-          education: [],
-        };
-      }
-
-      // Atomic cache update
-      await Interview.updateOne(
-        { _id: existingInterview._id },
-        {
-          $set: {
-            cachedContext: { candidateContext, interviewSettings },
-            // Also cache job data if needed
-          },
-        },
-      );
-    }
-
-    // 1. FIRST MESSAGE → Start the interview (only after greeting succeeds)
-    const existingConversationDoc = await InterviewConversation.findOne({
-      interviewId: existingInterview._id.toString(),
-    });
-    const hasAiMessages =
-      existingConversationDoc?.messages?.some((m) => m.role === "ai") ?? false;
-
-    const needsInterviewStart =
-      existingInterview.status === "pending" ||
-      (existingInterview.status === "in_progress" && !hasAiMessages);
-
-    if (needsInterviewStart) {
-      // REMOVED: Redundant AiSettings query from here
-      let aiGreeting;
-
-      try {
-        aiGreeting = await generateInterviewGreeting({
-          interviewId: existingInterview._id.toString(),
-          jobTitle: existingInterview.jobId?.title || null,
-          jobDescription: existingInterview.jobId?.description || null,
-          experienceLevel:
-            candidateContext.experienceLevel ||
-            existingInterview.jobId?.experienceLevel ||
-            null,
-          skills: candidateContext.skills,
-          candidateName: existingInterview.candidateName,
-          companyName: existingInterview.companyId?.name || "Plavist",
-          settings: interviewSettings,
-          interviewType,
-          candidateContext,
-        });
-
-        if (!aiGreeting?.content?.trim()) {
-          throw new Error("EMPTY_LLM_RESPONSE");
-        }
-      } catch (greetingErr) {
-        console.error(
-          "[Interview] Greeting generation failed:",
-          greetingErr.message,
-        );
-
-        if (existingInterview.status === "in_progress") {
-          existingInterview.status = "pending";
-          existingInterview.startedAt = null;
-          existingInterview.questionsAsked = 0;
-          await existingInterview.save();
-        }
-
-        const errorMsg =
-          greetingErr.message === "EMPTY_LLM_RESPONSE"
-            ? "Interviewer failed to generate a valid response."
-            : "Could not start the interview. Please try again in a moment.";
-
-        return sendErrorRes(res, 503, greetingErr, errorMsg);
-      }
-
-      existingInterview.status = "in_progress";
-      existingInterview.startedAt = new Date();
-      existingInterview.questionsAsked = 1;
-      await existingInterview.save();
-
-      const conversation = await InterviewConversation.findOneAndUpdate(
-        { interviewId: existingInterview._id.toString() },
-        {
-          $setOnInsert: { interviewId: existingInterview._id.toString() },
-          $push: {
-            messages: {
-              role: "ai",
-              content: aiGreeting.content,
-              type: "question",
-            },
-          },
-        },
-        { returnDocument: "after", upsert: true },
-      );
-
-      let greetingAudioBase64 = null;
-      try {
-        const audioBuffer = await convertTextToSpeech(aiGreeting.content || "");
-        greetingAudioBase64 = audioBuffer.toString("base64");
-      } catch (ttsErr) {
-        console.error("[Interview] TTS failed (non-critical):", ttsErr.message);
-      }
-
-      return sendSuccessRes(res, 200, "Interview started", {
-        interviewComplete: false,
-        interviewStatus: "in_progress",
-        interviewType,
-        timeLimitMinutes: existingInterview.timeLimitMinutes,
-        startedAt: existingInterview.startedAt,
-        aiMessage: aiGreeting.content,
-        questionNumber: aiGreeting.questionNumber || 1,
-        totalPlanned: aiGreeting.totalPlanned || 5,
-        messages: conversation.messages,
-        audio: greetingAudioBase64,
-      });
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 2. RESUME (candidate opened the page again, no new message)
-    // ─────────────────────────────────────────────────────────────────────────
-    if (existingInterview.status === "in_progress" && !message) {
-      const conversation = await InterviewConversation.findOne({
-        interviewId: existingInterview._id.toString(),
-      });
-
-      return sendSuccessRes(res, 200, "Interview in progress", {
-        interviewComplete: false,
-        interviewStatus: existingInterview.status,
-        interviewType,
-        timeLimitMinutes: existingInterview.timeLimitMinutes,
-        startedAt: existingInterview.startedAt,
-        questionsAsked: existingInterview.questionsAsked,
-        messages: conversation?.messages || [],
-      });
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 3. CANDIDATE SENT AN ANSWER → process it
-    // ─────────────────────────────────────────────────────────────────────────
-    if (existingInterview.startedAt && existingInterview.timeLimitMinutes) {
-      const elapsedMin =
-        (Date.now() - new Date(existingInterview.startedAt).getTime()) / 60000;
-      if (elapsedMin > existingInterview.timeLimitMinutes) {
-        return sendErrorRes(res, 410, null, "Interview time limit exceeded");
-      }
-    }
-
-    if (!message) {
-      return sendErrorRes(res, 400, null, "Message cannot be empty");
-    }
-
-    const conversationAfterAnswer =
-      await InterviewConversation.findOneAndUpdate(
-        { interviewId: existingInterview._id.toString() },
-        {
-          $push: {
-            messages: { role: "candidate", content: message, type: "answer" },
-          },
-        },
-        { returnDocument: "after", upsert: true },
-      );
-
-    // REMOVED: Redundant AiSettings query from here
-
-    const convState = parseInterviewState(conversationAfterAnswer.messages);
-    const mainQuestionsAsked =
-      existingInterview.questionsAsked || convState.mainQuestionCount || 1;
-
-    const aiResponse = await generateInterviewerResponse({
-      interviewId: existingInterview._id.toString(),
-      jobTitle: existingInterview.jobId?.title || null,
-      jobDescription: existingInterview.jobId?.description || null,
-      experienceLevel:
-        candidateContext.experienceLevel ||
-        existingInterview.jobId?.experienceLevel ||
-        null,
-      skills: candidateContext.skills,
-      candidateName: existingInterview.candidateName,
-      companyName: existingInterview.companyId?.name || "Plavist",
-      messages: conversationAfterAnswer.messages,
-      questionsAsked: mainQuestionsAsked,
-      settings: interviewSettings,
-      interviewType,
-      candidateContext,
-    });
-
-    if (aiResponse.action === "next_question") {
-      existingInterview.questionsAsked = aiResponse.questionNumber;
-      await existingInterview.save();
-    }
-
-    const displayQuestionNumber =
-      aiResponse.action === "followup" || aiResponse.action === "repeat"
-        ? mainQuestionsAsked
-        : aiResponse.action === "next_question"
-          ? aiResponse.questionNumber
-          : mainQuestionsAsked;
-
-    const messageType =
-      aiResponse.action === "followup"
-        ? "followup"
-        : aiResponse.action === "repeat"
-          ? "question"
-          : aiResponse.action === "prompt_end"
-            ? "feedback"
-            : "question";
-
-    const updatedConversation = await InterviewConversation.findOneAndUpdate(
-      { interviewId: existingInterview._id.toString() },
-      {
-        $push: {
-          messages: {
-            role: "ai",
-            content: aiResponse.content,
-            type: messageType,
-            decision: {
-              action: aiResponse.action,
-              reasoning:
-                aiResponse.decisionReason ||
-                `Q${displayQuestionNumber} — ${aiResponse.action}`,
-            },
-          },
-        },
-      },
-      { returnDocument: "after" },
-    );
-
-    return sendSuccessRes(res, 200, "Answer received", {
-      interviewComplete: false,
-      promptEnd: aiResponse.action === "prompt_end",
-      interviewType,
-      aiMessage: aiResponse.content,
-      action: aiResponse.action,
-      questionNumber: displayQuestionNumber,
-      questionsAsked: existingInterview.questionsAsked,
-      questionType: aiResponse.questionType || "verbal",
-      codingQuestion: aiResponse.codingQuestion || null,
-      messages: updatedConversation.messages,
-    });
-  } catch (error) {
-    console.error("[handleInterviewConversation] Unexpected error:", error);
-    return sendErrorRes(res, 500, error, "Failed to process interview message");
   }
 };
 
@@ -783,7 +185,6 @@ const uploadInterviewVideo = async (req, res) => {
       videoUrl: interview.interviewVideoUrl,
     });
   } catch (error) {
-    // Handle multer-specific errors with a clear message
     if (error.code === "LIMIT_FILE_SIZE") {
       return sendErrorRes(res, 413, null, "Video file is too large to upload");
     }
@@ -792,10 +193,10 @@ const uploadInterviewVideo = async (req, res) => {
   }
 };
 
-//Controller for manually ending an interview (e.g. candidate clicks "End Interview")
 const endInterview = async (req, res) => {
   try {
     const { token } = req.params;
+    const clientTranscript = normalizeClientTranscript(req.body?.transcript);
 
     const existingInterview = await Interview.findOne({ token })
       .populate("jobId", "title")
@@ -810,10 +211,27 @@ const endInterview = async (req, res) => {
       );
     }
 
+    const backfilled = await upsertSessionTranscript(
+      existingInterview._id,
+      clientTranscript,
+    );
+    if (backfilled) {
+      existingInterview.questionsAsked = clientTranscript.filter(
+        (t) => t.role === "ai",
+      ).length;
+      await existingInterview.save();
+    }
+
     if (
       existingInterview.status === "completed" ||
       existingInterview.status === "analyzed"
     ) {
+      if (backfilled) {
+        await finalAnalysisQueue.add("generate-final-analysis", {
+          interviewId: existingInterview._id.toString(),
+        });
+      }
+
       const timeTaken = existingInterview.startedAt
         ? Math.round(
             (Date.now() - new Date(existingInterview.startedAt).getTime()) /
@@ -826,6 +244,7 @@ const endInterview = async (req, res) => {
         interviewId: existingInterview._id,
         questionsAsked: existingInterview.questionsAsked,
         timeTaken,
+        transcriptBackfilled: backfilled,
       });
     }
 
@@ -849,17 +268,10 @@ const endInterview = async (req, res) => {
         )
       : null;
 
-    //TODO:
-    //Queue evaluating Answers
-    await answerScoringQueue.add("generate-answers-score", {
-      interviewId: existingInterview._id.toString(),
-    });
-    // Queue final analysis
     await finalAnalysisQueue.add("generate-final-analysis", {
       interviewId: existingInterview._id.toString(),
     });
 
-    // Send completion email
     try {
       await emailQueue.add("send-interview-complete", {
         to: existingInterview.candidateEmail,
@@ -892,7 +304,50 @@ const endInterview = async (req, res) => {
   }
 };
 
-// ─── Interview Stats — Admin (company-scoped) ───
+
+function normalizeClientTranscript(transcript) {
+  if (!Array.isArray(transcript)) return [];
+  return transcript
+    .map((row) => {
+      const roleRaw = row?.role;
+      const role =
+        roleRaw === "ai" || roleRaw === "model"
+          ? "ai"
+          : roleRaw === "candidate" || roleRaw === "user"
+            ? "candidate"
+            : null;
+      const text = String(row?.text || row?.content || "").trim();
+      return role && text ? { role, text } : null;
+    })
+    .filter(Boolean);
+}
+
+
+async function upsertSessionTranscript(interviewId, turns) {
+  if (!turns.length) return false;
+
+  const session = await InterviewSession.findOne({ interviewId });
+  const existingLen = session?.turns?.length || 0;
+  if (turns.length <= existingLen) return false;
+
+  if (session) {
+    await InterviewSession.updateOne(
+      { _id: session._id },
+      { $set: { turns } },
+    );
+  } else {
+    await InterviewSession.create({
+      interviewId,
+      turns,
+      codeReviewsRemaining: 0,
+      activeCodeTask: null,
+      codeTasks: [],
+      wrapUpSent: true,
+    });
+  }
+  return true;
+}
+
 const getInterviewStats = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -959,7 +414,6 @@ const getInterviewStats = async (req, res) => {
   }
 };
 
-// ─── Interview Stats — Super Admin (platform-wide) ───
 const getInterviewStatsAdmin = async (req, res) => {
   try {
     const [byStatus, byCompany, recentInterviews, avgScoreAgg] =
@@ -1028,7 +482,6 @@ const getInterviewStatsAdmin = async (req, res) => {
   }
 };
 
-// Controller to generate TTS audio via Vertex AI (Gemini TTS) and stream to client
 const generateTTSAudio = async (req, res) => {
   try {
     const { token } = req.params;
@@ -1062,7 +515,6 @@ const generateTTSAudio = async (req, res) => {
   }
 };
 
-// ─── Interview Detail — Admin (company-scoped, by interview ID) ───
 const getInterviewById = async (req, res) => {
   try {
     const { interviewId } = req.params;
@@ -1085,13 +537,13 @@ const getInterviewById = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const session = await InterviewSession.findOne({
-      interviewId: interview._id,
-    });
+    const interviewDoc = interview.toObject();
+    interviewDoc.interviewVideoUrl = await toDownloadableUrl(
+      interviewDoc.interviewVideoUrl,
+    );
 
     sendSuccessRes(res, 200, "Interview details fetched successfully", {
-      interview,
-      conversation: sessionToConversationMessages(session),
+      interview: interviewDoc,
     });
   } catch (error) {
     console.error("Error in getInterviewById controller:", error);
@@ -1099,213 +551,43 @@ const getInterviewById = async (req, res) => {
   }
 };
 
-const runCode = async (req, res) => {
+
+const getInterviewTranscript = async (req, res) => {
   try {
-    const { token } = req.params;
-    const { language, code, questionId } = req.body;
+    const { interviewId } = req.params;
+    const userId = req.user.id;
 
-    if (!language || !code || !questionId) {
-      return sendErrorRes(
-        res,
-        400,
-        null,
-        "language, code, and questionId are required",
-      );
+    const company = await Company.findOne({ createdBy: userId });
+    if (!company) {
+      return sendErrorRes(res, 403, null, "No company found for this user");
     }
 
-    const interview = await Interview.findOne({ token });
-    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      companyId: company._id,
+    }).select("_id");
 
-    if (["completed", "analyzed"].includes(interview.status)) {
-      return sendErrorRes(
-        res,
-        410,
-        null,
-        "This interview has already been completed",
-      );
+    if (!interview) {
+      return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const session = await InterviewSession.findOne({
+    let session = await InterviewSession.findOne({
       interviewId: interview._id,
     });
-    const question = session?.questions?.find(
-      (q) => q.questionId === questionId,
-    );
-
-    if (!question)
-      return sendErrorRes(res, 404, null, "Question not found in session");
-    if (!question.testCases?.length) {
-      return sendErrorRes(res, 400, null, "This question has no test cases");
+    if (session) {
+      session = await migrateLegacySession(session);
     }
 
-    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
-    const results = await Promise.all(
-      question.testCases.map((tc) => runTestCase(code, languageId, tc)),
-    );
+    const transcript = sessionToConversationMessages(session);
 
-    return sendSuccessRes(res, 200, "Code executed", { results });
-  } catch (error) {
-    console.error("[runCode] Error:", error.message);
-    return sendErrorRes(res, 500, error, "Failed to run code");
-  }
-};
-
-const submitCode = async (req, res) => {
-  try {
-    const { token } = req.params;
-    const { language, code, questionId } = req.body;
-
-    if (!language || !code || !questionId) {
-      return sendErrorRes(
-        res,
-        400,
-        null,
-        "language, code, and questionId are required",
-      );
-    }
-
-    const interview = await Interview.findOne({ token })
-      .populate("jobId", "title description experienceLevel skills")
-      .populate("companyId", "name");
-
-    if (!interview) return sendErrorRes(res, 404, null, "Interview not found");
-
-    if (["completed", "analyzed"].includes(interview.status)) {
-      return sendErrorRes(
-        res,
-        410,
-        null,
-        "This interview has already been completed",
-      );
-    }
-
-    const session = await InterviewSession.findOne({
+    sendSuccessRes(res, 200, "Interview transcript fetched successfully", {
       interviewId: interview._id,
-    });
-    const question = session?.questions?.find(
-      (q) => q.questionId === questionId,
-    );
-
-    if (!question)
-      return sendErrorRes(res, 404, null, "Question not found in session");
-
-    const languageId = LANGUAGE_MAP[language.toLowerCase()] ?? 63;
-    const results = await Promise.all(
-      (question.testCases ?? []).map((tc) => runTestCase(code, languageId, tc)),
-    );
-
-    const passedCount = results.filter((r) => r.passed).length;
-    const total = results.length;
-
-    await InterviewSession.updateOne(
-      { interviewId: interview._id, "questions.questionId": questionId },
-      {
-        $set: {
-          "questions.$.currentCandidateCode": code,
-          "questions.$.status": "submitted",
-          "questions.$.completedAt": new Date(),
-        },
-      },
-    );
-
-    const codeSummary = `Candidate submitted code for: ${question.questionText}
-Language: ${language}
-Test results: ${passedCount}/${total} passed
-Code:
-\`\`\`${language}
-${code}
-\`\`\``;
-
-    const existingConversation = await InterviewConversation.findOneAndUpdate(
-      { interviewId: interview._id.toString() },
-      {
-        $push: {
-          messages: { role: "candidate", content: codeSummary, type: "answer" },
-        },
-      },
-      { returnDocument: "after", upsert: true },
-    );
-
-    let candidateContext = interview.cachedContext?.candidateContext;
-    let interviewSettings = interview.cachedContext?.interviewSettings;
-
-    if (!candidateContext || !interviewSettings) {
-      const aiSettingsDoc = await AiSettings.findOne({
-        companyId: interview.companyId?._id || interview.companyId,
-      }).lean();
-      interviewSettings = getEffectiveInterviewSettings(
-        aiSettingsDoc?.interview,
-      );
-      candidateContext = {
-        skills: interview.jobId?.skills || [],
-        experienceLevel: interview.jobId?.experienceLevel || null,
-        workExperience: [],
-        education: [],
-      };
-    }
-
-    const convState = parseInterviewState(existingConversation.messages);
-    const mainQuestionsAsked =
-      convState.mainQuestionCount || interview.questionsAsked || 1;
-
-    const aiResponse = await generateInterviewerResponse({
-      interviewId: interview._id.toString(),
-      jobTitle: interview.jobId?.title || null,
-      jobDescription: interview.jobId?.description || null,
-      experienceLevel:
-        candidateContext.experienceLevel ||
-        interview.jobId?.experienceLevel ||
-        null,
-      skills: candidateContext.skills,
-      candidateName: interview.candidateName,
-      companyName: interview.companyId?.name || "Plavist",
-      messages: existingConversation.messages,
-      questionsAsked: mainQuestionsAsked,
-      settings: interviewSettings,
-      interviewType: interview.interviewType || "job_specific",
-      candidateContext,
-    });
-
-    if (aiResponse.action === "next_question") {
-      interview.questionsAsked = aiResponse.questionNumber;
-      await interview.save();
-    }
-
-    const messageType =
-      aiResponse.action === "followup"
-        ? "followup"
-        : aiResponse.action === "prompt_end"
-          ? "feedback"
-          : "question";
-
-    await InterviewConversation.findOneAndUpdate(
-      { interviewId: interview._id.toString() },
-      {
-        $push: {
-          messages: {
-            role: "ai",
-            content: aiResponse.content,
-            type: messageType,
-            decision: { action: aiResponse.action },
-          },
-        },
-      },
-    );
-
-    return sendSuccessRes(res, 200, "Code submitted", {
-      results,
-      passedCount,
-      total,
-      aiMessage: aiResponse.content,
-      action: aiResponse.action,
-      questionsAsked: interview.questionsAsked,
-      questionType: aiResponse.questionType || "verbal",
-      promptEnd: aiResponse.action === "prompt_end",
-      evaluation: aiResponse.evaluation || null,
+      turnCount: transcript.length,
+      transcript,
     });
   } catch (error) {
-    console.error("[submitCode] Error:", error.message);
-    return sendErrorRes(res, 500, error, "Failed to submit code");
+    console.error("Error in getInterviewTranscript controller:", error);
+    sendErrorRes(res, 500, error, "Failed to fetch interview transcript");
   }
 };
 
@@ -1313,14 +595,11 @@ export {
   scheduleInterview,
   getAllInterviews,
   getCompanyInterviews,
-  getInterviewDetailsByToken,
-  handleInterviewConversation,
   endInterview,
   generateTTSAudio,
   getInterviewStats,
   getInterviewStatsAdmin,
   getInterviewById,
+  getInterviewTranscript,
   uploadInterviewVideo,
-  runCode,
-  submitCode,
 };

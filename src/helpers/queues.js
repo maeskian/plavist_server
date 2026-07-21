@@ -1,7 +1,7 @@
+// BullMQ queue instances for resume analysis, final analysis, mentor analysis, and email.
 import { Queue } from "bullmq";
 import { redisConnection } from "../config/Connection.js";
 
-// Keep Redis small — auto-delete old jobs (stops Upstash-style memory growth)
 const defaultQueueOptions = {
   connection: redisConnection,
   defaultJobOptions: {
@@ -13,17 +13,12 @@ const defaultQueueOptions = {
 };
 
 export const resumeAnalysisQueue = new Queue(
-  "ai-resume-analysis", // job-match scores + ApplicationAnalysis trust scores
+  "ai-resume-analysis",
   defaultQueueOptions,
 );
 
 export const finalAnalysisQueue = new Queue(
   "ai-final-analysis",
-  defaultQueueOptions,
-);
-
-export const answerScoringQueue = new Queue(
-  "ai-answer-scoring",
   defaultQueueOptions,
 );
 
@@ -33,8 +28,3 @@ export const mentorAnalysisQueue = new Queue(
 );
 
 export const emailQueue = new Queue("email", defaultQueueOptions);
-
-export const talentPoolNotifyQueue = new Queue(
-  "talent-pool-notify",
-  defaultQueueOptions,
-);

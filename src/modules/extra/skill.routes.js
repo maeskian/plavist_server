@@ -1,3 +1,5 @@
+// Public skills lookup route.
+
 import { Router } from "express";
 import { getSkills } from "./skills.controller.js";
 

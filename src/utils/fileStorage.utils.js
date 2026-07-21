@@ -1,3 +1,4 @@
+// Resolves uploaded file refs to buffers from S3 or legacy local disk paths.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -16,15 +17,9 @@ const legacyUploadDir =
     ? "/tmp/uploads"
     : path.join(__dirname, "..", "uploads");
 
-/** S3 key preferred; falls back to URL/path for legacy records. */
 export function getUploadedFileRef(file) {
   if (!file) return "";
   return file.key || file.location || file.path || "";
-}
-
-/** Full public URL after multer + S3 middleware. */
-export function getUploadedFileUrl(file) {
-  return getUploadedFileRef(file);
 }
 
 function isHttpUrl(value) {
@@ -41,9 +36,6 @@ function resolveLegacyLocalPath(value) {
   return path.join(legacyUploadDir, filename);
 }
 
-/**
- * Load file bytes from S3 URL/key or legacy disk path (for resume PDF parsing).
- */
 export async function resolveFileBuffer(fileRef) {
   if (!fileRef) return null;
 

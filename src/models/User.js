@@ -1,3 +1,4 @@
+// Platform user account for admins, recruiters, and candidates.
 import { Schema, model } from "mongoose";
 
 const userSchema = new Schema({
@@ -26,7 +27,6 @@ const userSchema = new Schema({
     minlength: [8, "Password must be at least 8 characters long"],
     validate: {
       validator: function (v) {
-        // Example: Must contain at least one number
         return /\d/.test(v);
       },
       message: (props) => `${props.value} must contain at least one number!`,

@@ -1,3 +1,5 @@
+// Recruiter subscription lifecycle, plan limits, and monthly usage counters.
+
 import Company from "../models/Company.js";
 import CompanySubscription from "../models/CompanySubscription.js";
 import Jobs from "../models/Jobs.js";
@@ -7,7 +9,6 @@ import {
   normalizePlanId,
   RECRUITER_TRIAL_DAYS,
   getEffectiveLimits,
-  PAID_RECRUITER_PLAN_IDS,
 } from "../config/subscriptionPlans.js";
 
 const monthKey = (d = new Date()) =>
@@ -76,13 +77,6 @@ export const isSubscriptionActive = (sub) => {
   return new Date(sub.currentPeriodEnd) > new Date();
 };
 
-export const hasPaidRecruiterAccess = (sub) => {
-  if (!sub) return false;
-  const planId = normalizePlanId(sub.planId);
-  if (!PAID_RECRUITER_PLAN_IDS.includes(planId)) return false;
-  return isSubscriptionActive(sub);
-};
-
 export const activateTrialSubscription = async ({
   companyId,
   userId,
@@ -108,42 +102,6 @@ export const activateTrialSubscription = async ({
         cancelledAt: null,
         razorpaySubscriptionId,
         razorpayCustomerId: razorpayCustomerId || null,
-      },
-    },
-    { upsert: true, returnDocument: "after" },
-  );
-};
-
-export const activatePaidPlan = async ({
-  companyId,
-  userId,
-  planId,
-  paymentMeta = {},
-}) => {
-  const normalized = normalizePlanId(planId);
-  const plan = getRecruiterPlan(normalized);
-  const now = new Date();
-
-  return CompanySubscription.findOneAndUpdate(
-    { companyId },
-    {
-      $set: {
-        userId,
-        planId: normalized,
-        status: "active",
-        trialEndsAt: null,
-        currentPeriodStart: now,
-        currentPeriodEnd: addDays(plan.billingPeriodDays, now),
-        nextBillingAt: addDays(plan.billingPeriodDays, now),
-        cancelAtPeriodEnd: false,
-        cancelledAt: null,
-        lastPayment: {
-          razorpayOrderId: paymentMeta.razorpayOrderId,
-          razorpayPaymentId: paymentMeta.razorpayPaymentId,
-          razorpaySubscriptionId: paymentMeta.razorpaySubscriptionId,
-          amountPaise: paymentMeta.amountPaise,
-          paidAt: now,
-        },
       },
     },
     { upsert: true, returnDocument: "after" },

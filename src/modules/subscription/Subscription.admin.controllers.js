@@ -1,3 +1,4 @@
+// Super-admin company subscription listing.
 import CompanySubscription from "../../models/CompanySubscription.js";
 import {
   sendErrorRes,

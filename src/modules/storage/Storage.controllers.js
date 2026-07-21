@@ -1,3 +1,5 @@
+// Signed download URL generation for stored file refs.
+
 import {
   sendErrorRes,
   sendSuccessRes,
@@ -5,7 +7,6 @@ import {
 } from "../../utils/sendResponse.utils.js";
 import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
 
-/** GET /api/storage/download-url?ref=applications/... or full S3 URL */
 export const getDownloadUrl = async (req, res) => {
   try {
     const ref = req.query.ref;

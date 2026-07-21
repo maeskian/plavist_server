@@ -1,3 +1,4 @@
+// One-time password codes for email verification and auth flows.
 import { Schema, model } from "mongoose";
 
 const otpSchema = new Schema(
@@ -7,7 +8,7 @@ const otpSchema = new Schema(
     expiresAt: {
       type: Date,
       required: true,
-      expires: 0, // Tells MongoDB to delete when this exact date hits
+      expires: 0,
     },
   },
   { timestamps: true },

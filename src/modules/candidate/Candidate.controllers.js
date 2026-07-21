@@ -1,3 +1,5 @@
+// Candidate profile CRUD, resume parsing, and admin listing handlers.
+
 import bcrypt from "bcryptjs";
 import {
   sendErrorRes,
@@ -28,9 +30,6 @@ function sanitizeEducationEntries(education) {
   });
 }
 
-// ============================================
-// CREATE CANDIDATE
-// ============================================
 const createCandidate = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -95,9 +94,6 @@ const createCandidate = async (req, res) => {
   }
 };
 
-// ============================================
-// UPDATE BASIC PROFILE
-// ============================================
 const updateCandidateProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -137,9 +133,6 @@ const updateCandidateProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// UPDATE SOCIAL LINKS
-// ============================================
 const updateSocialLinks = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -165,9 +158,6 @@ const updateSocialLinks = async (req, res) => {
   }
 };
 
-// ============================================
-// UPDATE WORK EXPERIENCE
-// ============================================
 const updateWorkExperience = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -193,9 +183,6 @@ const updateWorkExperience = async (req, res) => {
   }
 };
 
-// ============================================
-// UPDATE EDUCATION
-// ============================================
 const updateEducation = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -216,9 +203,6 @@ const updateEducation = async (req, res) => {
   }
 };
 
-// ============================================
-// UPDATE RESUME
-// ============================================
 const updateResume = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -245,9 +229,6 @@ const updateResume = async (req, res) => {
   }
 };
 
-// ============================================
-// UPSERT JOB PREFERENCE (+10 score)
-// ============================================
 const upsertJobPreference = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -292,7 +273,6 @@ const upsertJobPreference = async (req, res) => {
       await candidate.save();
     }
 
-    // Increase score for having job preference
     await recalculateAndSaveProfileScore(candidate._id);
 
     return sendSuccessRes(
@@ -307,9 +287,6 @@ const upsertJobPreference = async (req, res) => {
   }
 };
 
-// ============================================
-// GET MY PROFILE
-// ============================================
 const getMyProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -321,7 +298,6 @@ const getMyProfile = async (req, res) => {
     if (!candidate)
       return sendErrorRes(res, 404, null, "Candidate profile not found");
 
-    // Always return fresh completion metrics
     await syncProfileStatus(candidate._id);
     const fresh = await Candidate.findOne({ userId })
       .populate("jobPreference")
@@ -345,9 +321,6 @@ const getMyProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// GET CANDIDATE BY ID (Admin)
-// ============================================
 const getCandidateById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -369,9 +342,6 @@ const getCandidateById = async (req, res) => {
   }
 };
 
-// ============================================
-// GET ALL CANDIDATES (Admin)
-// ============================================
 const getAllCandidates = async (req, res) => {
   try {
     const {
@@ -444,9 +414,6 @@ const getAllCandidates = async (req, res) => {
   }
 };
 
-// ============================================
-// TOGGLE STATUS (Admin)
-// ============================================
 const toggleCandidateStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -468,9 +435,6 @@ const toggleCandidateStatus = async (req, res) => {
   }
 };
 
-// ============================================
-// DELETE MY PROFILE
-// ============================================
 const deleteMyProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -494,9 +458,6 @@ const deleteMyProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// SEARCH COLLEGES (India AISHE API proxy)
-// ============================================
 const searchColleges = async (req, res) => {
   try {
     const keyword = String(req.query.keyword || req.headers.keyword || "").trim();
@@ -511,9 +472,6 @@ const searchColleges = async (req, res) => {
   }
 };
 
-// ============================================
-// PARSE RESUME → structured profile draft (preview)
-// ============================================
 async function extractResumeText(file) {
   const buffer = file?.buffer || (await resolveFileBuffer(getUploadedFileRef(file)));
   if (!buffer) return "";
@@ -527,7 +485,6 @@ async function extractResumeText(file) {
     return pdfData.text || "";
   }
 
-  // Plain text / doc fallback — best-effort UTF-8 read
   return buffer.toString("utf8");
 }
 
@@ -553,7 +510,6 @@ const parseResumeForProfile = async (req, res) => {
 
     const parsed = await parseResumeToCandidateProfile(extractedText);
 
-    // Store resume file if not already set
     const resumeRef = getUploadedFileRef(req.file);
     if (resumeRef && !candidate.resume) {
       candidate.resume = resumeRef;
@@ -571,9 +527,6 @@ const parseResumeForProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// APPLY PARSED PROFILE (after user review)
-// ============================================
 const applyParsedProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -621,16 +574,6 @@ const applyParsedProfile = async (req, res) => {
   }
 };
 
-// Placeholder for future
-const createCandidateWithResume = async (req, res) => {
-  return sendSuccessRes(res, 501, "Feature coming soon");
-};
-
-const updateCandidate = async (req, res) => {
-  return sendSuccessRes(res, 501, "Use specific update endpoints instead");
-};
-
-// Final named export
 export {
   createCandidate,
   updateCandidateProfile,
@@ -644,8 +587,6 @@ export {
   getAllCandidates,
   toggleCandidateStatus,
   deleteMyProfile,
-  createCandidateWithResume,
-  updateCandidate,
   searchColleges,
   parseResumeForProfile,
   applyParsedProfile,

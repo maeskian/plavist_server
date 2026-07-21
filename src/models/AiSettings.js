@@ -1,15 +1,16 @@
+// Per-company AI configuration for interviews, resume analysis, and final scoring.
 import { Schema, model } from "mongoose";
 
 const DEFAULT_INTERVIEW_SETTINGS = {
-  maxQuestions: 20,
-  verbalQuestionCount: 10,
-  codeReviewCount: 4,
-  timeLimitMinutes: 30,
+  maxQuestions: 10,
+  verbalQuestionCount: 8,
+  codeReviewCount: 2,
+  timeLimitMinutes: 20,
   difficulty: "mixed",
   behaviour: "professional and encouraging",
   customPrompt: "",
   followUpEnabled: true,
-  maxFollowUps: 3,
+  maxFollowUps: 2,
 };
 
 const DEFAULT_RESUME_ANALYSER_SETTINGS = {
@@ -44,7 +45,6 @@ const aiSettingsSchema = new Schema(
       required: true,
     },
 
-    // ── Interview AI Settings ──────────────────────────────────────────
     interview: {
       maxQuestions: {
         type: Number,
@@ -95,7 +95,6 @@ const aiSettingsSchema = new Schema(
       },
     },
 
-    // ── Resume Analyser AI Settings ────────────────────────────────────
     resumeAnalyser: {
       strictness: {
         type: String,
@@ -114,7 +113,6 @@ const aiSettingsSchema = new Schema(
       },
     },
 
-    // ── Final Analyser AI Settings ─────────────────────────────────────
     finalAnalyser: {
       autoReject: {
         type: Boolean,
@@ -141,15 +139,9 @@ const aiSettingsSchema = new Schema(
   { timestamps: true, versionKey: false },
 );
 
-// One settings document per company
 aiSettingsSchema.index({ companyId: 1 }, { unique: true });
 
 const AiSettings = model("AiSettings", aiSettingsSchema);
 
-export {
-  DEFAULT_AI_SETTINGS,
-  DEFAULT_INTERVIEW_SETTINGS,
-  DEFAULT_RESUME_ANALYSER_SETTINGS,
-  DEFAULT_FINAL_ANALYSER_SETTINGS,
-};
+export { DEFAULT_AI_SETTINGS, DEFAULT_INTERVIEW_SETTINGS };
 export default AiSettings;

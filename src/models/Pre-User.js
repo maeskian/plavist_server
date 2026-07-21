@@ -1,6 +1,6 @@
+// Temporary signup record before email verification; auto-expires after 2 minutes.
 import { model, Schema } from "mongoose";
 
-/** Unverified signups auto-delete after 2 minutes. */
 export const PREUSER_TTL_SECONDS = 120;
 
 const PreUserSchema = new Schema({

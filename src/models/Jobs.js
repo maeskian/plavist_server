@@ -1,3 +1,4 @@
+// Job posting owned by a company, including requirements and application stats.
 import { Schema, model } from "mongoose";
 import { locationSchema } from "./utils/Location.js";
 

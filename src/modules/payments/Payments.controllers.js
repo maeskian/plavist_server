@@ -1,3 +1,4 @@
+// Candidate Razorpay payments, webhooks, and free retry/analysis unlock handlers.
 import Candidate from "../../models/Candidate.js";
 import Payment from "../../models/Payment.js";
 import {
@@ -6,16 +7,12 @@ import {
   sendValidationRes,
 } from "../../utils/sendResponse.utils.js";
 import {
-  createSkillRetryOrder,
-  createGeneralRetryOrder,
-  createAnalysisUnlockOrder,
   verifyPaymentSignature,
   getRazorpayKeyId,
   getRazorpayCheckoutBranding,
 } from "../../services/razorpay.service.js";
 import Interview from "../../models/Interview.js";
 import { CANDIDATE_PAYMENTS } from "../../config/subscriptionPlans.js";
-import { getAnalysisUnlockMeta } from "../../helpers/mentorAnalysis.constants.js";
 
 export const getSkillRetryPricing = async (req, res) => {
   return sendSuccessRes(res, 200, "Skill retry pricing", {
@@ -45,7 +42,6 @@ export const createSkillRetryOrderHandler = async (req, res) => {
       );
     }
 
-    // No money should be taken from the candidate for retries.
     return sendErrorRes(
       res,
       400,
@@ -53,27 +49,6 @@ export const createSkillRetryOrderHandler = async (req, res) => {
       "Skill interview retries are free now. Start the retry after the preparation window ends.",
     );
 
-    const order = await createSkillRetryOrder({
-      candidateId: candidate._id,
-      userId: req.user.id,
-    });
-
-    await Payment.create({
-      userId: req.user.id,
-      candidateId: candidate._id,
-      type: "skill_interview_retry",
-      amountPaise: CANDIDATE_PAYMENTS.skillInterviewRetry.pricePaise,
-      razorpayOrderId: order.id,
-    });
-
-    return sendSuccessRes(res, 201, "Retry payment order created", {
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: getRazorpayKeyId(),
-      priceInr: CANDIDATE_PAYMENTS.skillInterviewRetry.priceInr,
-      checkoutBranding: getRazorpayCheckoutBranding(),
-    });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to create retry order");
   }
@@ -105,7 +80,6 @@ export const createGeneralRetryOrderHandler = async (req, res) => {
       );
     }
 
-    // No money should be taken from the candidate for retries.
     return sendErrorRes(
       res,
       400,
@@ -113,27 +87,6 @@ export const createGeneralRetryOrderHandler = async (req, res) => {
       "General interview retries are free now. Start the retry after the preparation window ends.",
     );
 
-    const order = await createGeneralRetryOrder({
-      candidateId: candidate._id,
-      userId: req.user.id,
-    });
-
-    await Payment.create({
-      userId: req.user.id,
-      candidateId: candidate._id,
-      type: "general_interview_retry",
-      amountPaise: CANDIDATE_PAYMENTS.generalInterviewRetry.pricePaise,
-      razorpayOrderId: order.id,
-    });
-
-    return sendSuccessRes(res, 201, "General retry payment order created", {
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: getRazorpayKeyId(),
-      priceInr: CANDIDATE_PAYMENTS.generalInterviewRetry.priceInr,
-      checkoutBranding: getRazorpayCheckoutBranding(),
-    });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to create general retry order");
   }
@@ -295,7 +248,6 @@ export const getAnalysisUnlockPricing = async (req, res) => {
       return sendErrorRes(res, 400, null, "Analysis is not ready yet");
     }
 
-    // Mentor analysis is free for all candidates — unlock if needed.
     if (!mentor.isUnlocked) {
       await Interview.findByIdAndUpdate(interviewId, {
         $set: {
@@ -340,7 +292,6 @@ export const createAnalysisUnlockOrderHandler = async (req, res) => {
       return sendErrorRes(res, 400, null, "Analysis is not ready yet");
     }
 
-    // Mentor analysis is free — unlock without charging.
     await Interview.findByIdAndUpdate(interviewId, {
       $set: {
         "candidateMentorAnalysis.isUnlocked": true,

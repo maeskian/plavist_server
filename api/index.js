@@ -1,10 +1,10 @@
+// Vercel serverless entry: connects MongoDB once per instance then forwards to Express app.
 import app from "../src/app.js";
 import ConnectDB from "../src/config/ConnectDB.js";
 import seedSuperAdmin from "../src/utils/seedSuperAdmin.utils.js";
 
 let isConnected = false;
 
-// Connect to DB on cold start (runs once per serverless instance)
 async function ensureDbConnected() {
   if (!isConnected) {
     await ConnectDB();

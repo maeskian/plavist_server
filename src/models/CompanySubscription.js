@@ -1,3 +1,4 @@
+// Company subscription plan, billing cycle, and monthly usage quotas.
 import { Schema, model } from "mongoose";
 
 const companySubscriptionSchema = new Schema(

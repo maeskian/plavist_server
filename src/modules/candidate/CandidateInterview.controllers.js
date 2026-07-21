@@ -1,6 +1,9 @@
+// Candidate interview history and mentor analysis handlers.
+
 import Candidate from "../../models/Candidate.js";
 import Interview from "../../models/Interview.js";
-import InterviewConversation from "../../models/InterviewConversation.js";
+import InterviewSession from "../../models/InterviewSession.js";
+import { sessionToConversationMessages } from "../../utils/interviewSessionMessages.utils.js";
 import { ensureCandidateMentorAnalysis } from "../../helpers/jobProcessors.js";
 import { isMentorReportIncomplete } from "../../services/AiCandidateMentorAnalysis.service.js";
 import {
@@ -38,7 +41,6 @@ function computeDurationMinutes(interview) {
 
 function resolveMentorAccess(interview) {
   const mentor = interview.candidateMentorAnalysis || {};
-  // Mentor analysis is free for all candidates.
   const isUnlocked = mentor.status === "ready" || Boolean(mentor.isUnlocked);
 
   return {
@@ -128,13 +130,13 @@ export const getCandidateInterviewDetail = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const conversation = await InterviewConversation.findOne({
+    const session = await InterviewSession.findOne({
       interviewId: interview._id,
     }).lean();
 
     return sendSuccessRes(res, 200, "Interview detail fetched", {
       interview: formatInterviewListItem(interview),
-      messages: conversation?.messages || [],
+      messages: sessionToConversationMessages(session),
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to fetch interview detail");
@@ -158,7 +160,6 @@ export const getCandidateMentorAnalysis = async (req, res) => {
       mentorStatus === "ready" &&
       isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
 
-    // Backfill: missing/failed analysis, or ready-but-incomplete reports
     if (
       !mentorStatus ||
       mentorStatus === "failed" ||

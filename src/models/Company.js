@@ -1,3 +1,4 @@
+// Recruiter company profile and branding information.
 import { Schema, model } from "mongoose";
 import { locationSchema } from "./utils/Location.js";
 
