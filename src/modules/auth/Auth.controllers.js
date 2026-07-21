@@ -1,3 +1,5 @@
+// Auth registration, login, OTP, and password reset handlers.
+
 import bcrypt from "bcryptjs";
 import {
   sendSuccessRes,
@@ -26,7 +28,6 @@ const sendOtpEmail = async (email, otp, name = "") => {
   }
 };
 
-//Controller for user registration
 const register = async (req, res) => {
   try {
     const { name, email, password, role = "candidate" } = req.body;
@@ -45,7 +46,6 @@ const register = async (req, res) => {
 
     const hasedPassword = await bcrypt.hash(password, 10);
 
-    // Clear any previous unverified signup for this email+role
     await PreUser.deleteOne({ email, role });
     await Otp.deleteMany({ email });
 
@@ -61,12 +61,10 @@ const register = async (req, res) => {
     });
     await newOtp.save();
 
-    // Send OTP immediately — do not block on Redis/BullMQ (often unavailable on single-node EC2).
     await sendOtpEmail(email, otp, name);
 
     const token = generateToken({ id: newUser._id, role: newUser.role });
 
-    // OTP is emailed only — never return it in the API (production security).
     sendSuccessRes(res, 201, "User registered successfully", {
       user: sanitizeUser(newUser),
       token,
@@ -77,7 +75,6 @@ const register = async (req, res) => {
   }
 };
 
-//Controller for email verification
 const verifyEmail = async (req, res) => {
   try {
     const { email, otp, role } = req.body;
@@ -100,7 +97,6 @@ const verifyEmail = async (req, res) => {
       { new: true },
     );
 
-    //Now this pre-user is ready to be converted to a full user.
     const newUser = await User.create({
       name: preUser.name,
       email: preUser.email,
@@ -126,7 +122,6 @@ const verifyEmail = async (req, res) => {
   }
 };
 
-//Controller for user login
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -164,7 +159,6 @@ const login = async (req, res) => {
   }
 };
 
-//Controller for user logout
 const logout = async (req, res) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
@@ -179,7 +173,6 @@ const logout = async (req, res) => {
   }
 };
 
-//Controller for forgot password
 const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
@@ -215,7 +208,6 @@ const forgotPassword = async (req, res) => {
   }
 };
 
-//Controller for reset password
 const resetPassword = async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
@@ -246,7 +238,6 @@ const resetPassword = async (req, res) => {
   }
 };
 
-//Controller for resending OTP
 const resendOtp = async (req, res) => {
   try {
     const { email, role } = req.body;
@@ -264,7 +255,6 @@ const resendOtp = async (req, res) => {
       );
     }
 
-    // Delete any existing OTPs for this email
     await Otp.deleteMany({ email });
 
     const otp = generateOTP();
@@ -276,7 +266,6 @@ const resendOtp = async (req, res) => {
     });
     await newOtp.save();
 
-    // Send OTP via email
     await sendOtpEmail(email, otp, user.name);
 
     sendSuccessRes(res, 200, "OTP sent successfully to your email");

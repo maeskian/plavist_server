@@ -1,16 +1,6 @@
-/**
- * Phase 1 migration: talent-pool gates → 90% profile completion.
- *
- * For every candidate:
- * - Recalculates profileCompletionPercent from profile fields
- * - Maps legacy statuses:
- *   - TALENT_POOL_READY  → PROFILE_READY (percent forced to >= 90 so they keep access)
- *   - PROFILE_COMPLETE   → PROFILE_READY if percent >= 90, else PROFILE_INCOMPLETE
- *   - PROFILE_INCOMPLETE → recalculated (may become PROFILE_READY)
- * - Recalculates plavistScore (interview weights removed)
- *
- * Run: node scripts/migrateProfileReady.js
- */
+// One-off migration: map legacy talent-pool profile statuses to 90% PROFILE_READY.
+// Run: node scripts/migrateProfileReady.js
+
 import "../src/config/loadEnv.js";
 import mongoose from "mongoose";
 import ConnectDB from "../src/config/ConnectDB.js";
@@ -39,7 +29,6 @@ async function migrate() {
     let percent = calculateProfileCompletionPercent(candidate);
     const oldStatus = candidate.profileStatus;
 
-    // Talent-pool candidates already earned access — never lock them out.
     if (oldStatus === "TALENT_POOL_READY") {
       percent = Math.max(percent, PROFILE_READY_PERCENT);
       counts.migratedFromTalentPool++;
@@ -52,7 +41,6 @@ async function migrate() {
     if (newStatus === "PROFILE_READY") counts.nowReady++;
     else counts.nowIncomplete++;
 
-    // updateOne bypasses schema enum validation issues on legacy docs
     await Candidate.updateOne(
       { _id: candidate._id },
       {

@@ -1,16 +1,19 @@
+// Boots Plavist: load env, connect MongoDB, seed super-admin, start BullMQ workers,
+// serve the Express HTTP API, and attach the live interview WebSocket at /api/interview.
+
 import "./src/config/loadEnv.js";
+import { createServer } from "http";
+import { WebSocketServer } from "ws";
 import app from "./src/app.js";
 import ConnectDB from "./src/config/ConnectDB.js";
 import { assertRazorpayEnvironment } from "./src/config/razorpayEnv.js";
 import seedSuperAdmin from "./src/utils/seedSuperAdmin.utils.js";
 import "./src/helpers/worker.js";
-import { createServer } from "http";
-import { WebSocketServer } from "ws";
 import { handleInterviewSession } from "./src/modules/NewInterview/NewInterview.controller.js";
 
 const PORT = process.env.PORT || 8001;
 
-const start = async () => {
+async function start() {
   try {
     assertRazorpayEnvironment();
     await ConnectDB();
@@ -22,16 +25,14 @@ const start = async () => {
       path: "/api/interview",
     });
 
-    wss.on("connection", (ws, req) => {
-      handleInterviewSession(ws, req);
-      console.log("New client connected");
-    });
+    wss.on("connection", handleInterviewSession);
 
     httpServer.listen(PORT, () => {
-      console.log(`Hello! From Plavist Server on port version 1.0.0: ${PORT}`);
+      console.log(`Plavist server listening on ${PORT}`);
     });
   } catch (error) {
-    console.error("Oopsie! Server startup error:", error);
+    console.error("Server startup failed:", error);
   }
-};
+}
+
 start();

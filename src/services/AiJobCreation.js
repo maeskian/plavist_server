@@ -1,10 +1,7 @@
-// services/createAiJob.js   ← Put this in your services folder
+// Uses Gemini to draft structured job postings from recruiter input and overrides.
 
 import { geminiGenerateJson } from "./vertexGemini.service.js";
 
-/**
- * Simple & Powerful AI Job Creator
- */
 export const createAiJob = async (
   title,
   description,
@@ -17,7 +14,6 @@ export const createAiJob = async (
     const isIndian = jobType === "Indian";
     const today = new Date().toISOString().split("T")[0];
 
-    // Build locked fields section for LLM
     const locked = [];
     if (overrides.workType) locked.push(`workType: "${overrides.workType}"`);
     if (overrides.mode) locked.push(`mode: "${overrides.mode}"`);
@@ -85,7 +81,6 @@ Rules:
       maxOutputTokens: 2048,
     });
 
-    // Apply overrides as safety net
     Object.keys(overrides).forEach((key) => {
       if (overrides[key] !== undefined) {
         aiData[key] = overrides[key];

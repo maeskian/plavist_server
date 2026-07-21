@@ -1,4 +1,4 @@
-/** Extract first balanced JSON object or array from prose-wrapped LLM output. */
+// Parses JSON from LLM output, repairing common formatting issues and extracting loose fields.
 function extractBalancedJson(text) {
   const startObj = text.indexOf("{");
   const startArr = text.indexOf("[");
@@ -41,7 +41,6 @@ function extractBalancedJson(text) {
   return null;
 }
 
-/** Repair control characters inside JSON string values. */
 function repairJsonControlChars(cleaned) {
   let inString = false;
   let escaped = false;
@@ -82,7 +81,6 @@ function stripTrailingCommas(json) {
   return json.replace(/,\s*([}\]])/g, "$1");
 }
 
-/** Last-resort: pull string/number/object fields from malformed JSON-like text. */
 export function extractLooseJsonFields(raw) {
   const text = String(raw || "");
   const result = {};
@@ -105,7 +103,6 @@ export function extractLooseJsonFields(raw) {
     }
   }
 
-  // Nested aiResumeToJobAnalysis { "aiScore": 72, ... }
   const nestedMatch = text.match(/"aiResumeToJobAnalysis"\s*:\s*\{([^{}]*)\}/);
   if (nestedMatch) {
     const inner = nestedMatch[1];
@@ -133,16 +130,12 @@ export function extractLooseJsonFields(raw) {
     if (items.length) result[fieldName] = items;
   };
 
-  // Resume analysis + profile parse skill arrays
   extractQuotedArray("extractedSkills");
   extractQuotedArray("skills");
-
-  // Mentor / coaching report arrays (string lists)
   extractQuotedArray("highlights");
   extractQuotedArray("practicePrompts");
   extractQuotedArray("interviewTips");
 
-  // Recover nested objects via balanced braces
   const nestedObjRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*\{/g;
   while ((match = nestedObjRe.exec(text)) !== null) {
     const key = match[1];
@@ -156,7 +149,6 @@ export function extractLooseJsonFields(raw) {
     }
   }
 
-  // Recover arrays of objects / mixed arrays via balanced brackets
   const arrayFieldRe = /"([a-zA-Z_][a-zA-Z0-9_]*)"\s*:\s*\[/g;
   while ((match = arrayFieldRe.exec(text)) !== null) {
     const key = match[1];
@@ -195,7 +187,6 @@ function tryParseJson(candidate) {
   }
 }
 
-/** Decode HTML entities that some Vertex API response wrappers inject. */
 function decodeHtmlEntities(str) {
   return str
     .replace(/&quot;/g, '"')
@@ -205,7 +196,6 @@ function decodeHtmlEntities(str) {
     .replace(/&#39;/g, "'");
 }
 
-/** Parse JSON from LLM output; repair common formatting issues. */
 export function safeJsonParse(raw) {
   const cleaned = decodeHtmlEntities(String(raw || ""))
     .replace(/```json\n?/gi, "")
@@ -229,7 +219,6 @@ export function safeJsonParse(raw) {
   throw new SyntaxError("Could not parse JSON from model output");
 }
 
-/** Debug helper — log raw model output when parsing fails. */
 export function logJsonParseFailure(label, raw, err) {
   const text = String(raw || "");
   console.error(`[${label}] JSON parse failed: ${err?.message || err}`);

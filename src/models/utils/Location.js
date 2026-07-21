@@ -1,3 +1,4 @@
+// Reusable address sub-schema for company and job locations.
 import { Schema } from "mongoose";
 
 export const locationSchema = new Schema({

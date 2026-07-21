@@ -1,22 +1,14 @@
+// One document per pipeline stage run — reconnects independently per round.
 import { Schema, model } from "mongoose";
 
-// What: one spoken turn in the live interview.
-// Why: flat log so scoring/resume don't depend on rigid round slots.
 const turnSchema = new Schema(
   {
     role: { type: String, enum: ["candidate", "ai"], required: true },
     text: { type: String, required: true },
-    evaluation: {
-      relevance: { type: Number },
-      depth: { type: Number },
-      clarity: { type: Number },
-      overall: { type: Number },
-    },
   },
   { timestamps: true, _id: false },
 );
 
-// What: a code-review exercise shown to the candidate.
 const codeTaskSchema = new Schema(
   {
     title: { type: String, required: true },
@@ -34,27 +26,54 @@ const interviewSessionSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Interview",
       required: true,
-      unique: true,
+    },
+    stageOrder: { type: Number, required: true },
+    stageType: { type: String, required: true },
+    stageConfig: { type: Schema.Types.Mixed, default: {} },
+    durationMinutes: { type: Number, required: true },
+
+    status: {
+      type: String,
+      enum: ["pending", "in_progress", "completed", "cancelled"],
+      default: "pending",
     },
 
-    // Full conversation — source of truth for resume + analysis
     turns: [turnSchema],
 
-    // How many code-review exercises the model may still start
+    // code_review_round only
     codeReviewsRemaining: { type: Number, default: 0 },
-
-    // Task currently on the candidate's screen (restored on refresh)
     activeCodeTask: { type: codeTaskSchema, default: null },
-
-    // All code tasks started this session (audit / analysis)
     codeTasks: [codeTaskSchema],
 
-    // What: one soft "wrap up" cue already sent. Why: avoid spamming time warnings.
-    wrapUpSent: { type: Boolean, default: false },
+    // dsa_round only
+    dsaProblem: { type: Schema.Types.Mixed, default: null },
+    dsaSubmissions: [
+      {
+        code: String,
+        verdict: String,
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+
+    // system_design_round only
+    canvasSnapshots: [
+      {
+        imageUrl: String,
+        note: String,
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+
+    startedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
   },
-  { timestamps: true },
+  { timestamps: true, versionKey: false },
+);
+
+interviewSessionSchema.index(
+  { interviewId: 1, stageOrder: 1 },
+  { unique: true },
 );
 
 const InterviewSession = model("InterviewSession", interviewSessionSchema);
-
 export default InterviewSession;

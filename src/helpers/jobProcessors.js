@@ -1,3 +1,5 @@
+// BullMQ job handlers for resume analysis, final interview scoring, and mentor reports.
+
 import Jobs from "../models/Jobs.js";
 import { resolveFileBuffer } from "../utils/fileStorage.utils.js";
 import { withTimeout } from "../utils/asyncTimeout.utils.js";
@@ -17,7 +19,6 @@ import {
   getMentorAnalysisPolicy,
   isMentorReportIncomplete,
 } from "../services/AiCandidateMentorAnalysis.service.js";
-import { sendAnalysisReadyEmail } from "../services/mail.service.js";
 import {
   GENERAL_PASS_SCORE,
   SKILL_PASS_TECH_SCORE,
@@ -34,7 +35,6 @@ import {
   incrementResumeAnalysisUsage,
 } from "../services/subscription.service.js";
 
-/** Derive pass/fail from stored aiAnalysis (after final analysis has run). */
 export async function deriveInterviewPassOutcome(interview) {
   const overallScore = interview.aiAnalysis?.overallScore ?? 0;
 
@@ -53,7 +53,6 @@ export async function deriveInterviewPassOutcome(interview) {
     };
   }
 
-  // coding | verbal | job_specific
   let resumeMatch = 0;
   if (interview.applicationId) {
     const application = await Application.findById(interview.applicationId);
@@ -65,10 +64,6 @@ export async function deriveInterviewPassOutcome(interview) {
   return { passed, overallScore };
 }
 
-/**
- * Ensure mentor analysis exists or is being generated for an analyzed interview.
- * Returns true if generation was kicked off.
- */
 export async function ensureCandidateMentorAnalysis(interview) {
   const mentorStatus = interview.candidateMentorAnalysis?.status;
 
@@ -76,7 +71,6 @@ export async function ensureCandidateMentorAnalysis(interview) {
     return false;
   }
 
-  // Re-run if a "ready" report is missing coaching sections (common after truncated JSON).
   const readyButIncomplete =
     mentorStatus === "ready" &&
     isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
@@ -277,7 +271,6 @@ export async function processResumeAnalysis({ applicationId, jobId, resume }) {
   }
 }
 
-//Controller to process the final analysis of the interview
 export async function processFinalAnalysis({ interviewId }) {
   try {
     const interview = await Interview.findById(interviewId)
@@ -349,7 +342,6 @@ export async function processFinalAnalysis({ interviewId }) {
         analysisData.technicalScore ?? analysisData.overallScore ?? 0;
       passed = techScore >= SKILL_PASS_TECH_SCORE;
     } else {
-      // coding | verbal | job_specific
       const application = interview.applicationId
         ? await Application.findById(interview.applicationId)
         : null;
@@ -553,12 +545,4 @@ export async function processCandidateMentorAnalysis({
       $set: { "candidateMentorAnalysis.status": "failed" },
     }).catch(() => {});
   }
-}
-
-export async function processScoringAnalysis({ interviewId }) {
-  // What: per-turn /10 scoring disabled. Why: recruiters get full transcript + holistic summary instead.
-  console.log(
-    `[AnswerScoring] Skipped for ${interviewId} — holistic analysis only`,
-  );
-  return true;
 }

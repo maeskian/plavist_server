@@ -1,3 +1,5 @@
+// Super-admin dashboard aggregation handler.
+
 import User from "../../models/User.js";
 import Company from "../../models/Company.js";
 import Jobs from "../../models/Jobs.js";

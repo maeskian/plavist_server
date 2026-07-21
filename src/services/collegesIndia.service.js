@@ -1,11 +1,8 @@
+// Proxies Indian college search (AISHE data) for candidate profile autocomplete.
+
 const COLLEGES_API_BASE =
   process.env.COLLEGES_API_BASE || "https://colleges-api-india.fly.dev";
 
-/**
- * Search Indian colleges via AISHE data API (proxied to avoid CORS).
- * @param {string} keyword
- * @returns {Promise<Array<{ id: string, name: string, university: string, type: string, state: string, district: string }>>}
- */
 export async function searchCollegesIndia(keyword) {
   const q = String(keyword || "").trim();
   if (!q || q.length < 2) return [];

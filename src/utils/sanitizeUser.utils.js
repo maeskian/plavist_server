@@ -1,4 +1,4 @@
-/** Strip sensitive fields before sending User documents in API responses. */
+// Removes sensitive fields from user documents before API responses.
 export const sanitizeUser = (user) => {
   if (!user) return null;
   const doc = user.toObject ? user.toObject() : { ...user };

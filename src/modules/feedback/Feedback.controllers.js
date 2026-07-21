@@ -1,3 +1,5 @@
+// Post-interview feedback submission and admin listing handlers.
+
 import Interview from "../../models/Interview.js";
 import Candidate from "../../models/Candidate.js";
 import PlatformFeedback from "../../models/PlatformFeedback.js";

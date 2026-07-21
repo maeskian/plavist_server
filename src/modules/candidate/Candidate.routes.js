@@ -1,3 +1,5 @@
+// Candidate profile, resume, and admin listing routes.
+
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
@@ -29,7 +31,6 @@ import {
 
 const router = Router();
 
-// Candidate interview history & mentor analysis
 router.get(
   "/interviews",
   verifyToken,
@@ -49,7 +50,6 @@ router.get(
   getCandidateMentorAnalysis,
 );
 
-// Candidate self routes
 router.post("/create", verifyToken, createCandidate);
 router.get("/me", verifyToken, getMyProfile);
 router.patch("/profile", verifyToken, updateCandidateProfile);
@@ -75,7 +75,6 @@ router.get("/colleges/search", verifyToken, searchColleges);
 router.post("/job-preference", verifyToken, upsertJobPreference);
 router.delete("/me", verifyToken, deleteMyProfile);
 
-// Admin routes
 router.get(
   "/",
   verifyToken,

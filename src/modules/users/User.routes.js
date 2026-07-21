@@ -1,3 +1,5 @@
+// User profile and super-admin user management routes.
+
 import { Router } from "express";
 import verifyToken from "../../middlewares/verifyToken.middleware.js";
 import verifyRole from "../../middlewares/verifyRole.middleware.js";
@@ -14,12 +16,10 @@ import {
 
 const router = Router();
 
-// ─── Authenticated user routes (own profile) ───
 router.get("/me", verifyToken, getUserProfile);
 router.put("/me", verifyToken, updateMyProfile);
 router.delete("/me", verifyToken, deleteMyAccount);
 
-// ─── Super Admin routes ───
 router.get("/", verifyToken, verifyRole("super-admin"), getAllUsers);
 router.get(
   "/with-stats",

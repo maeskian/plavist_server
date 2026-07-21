@@ -1,3 +1,4 @@
+// Job applications: apply, list, shortlist, stats, and reports.
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -5,6 +6,7 @@ import {
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
 import Jobs from "../../models/Jobs.js";
+import Company from "../../models/Company.js";
 import Application from "../../models/Application.js";
 import ApplicationAnalysis from "../../models/ApplicationAnalysis.js";
 import Interview from "../../models/Interview.js";
@@ -22,7 +24,6 @@ import {
 import { resumeAnalysisQueue, emailQueue } from "../../helpers/queues.js";
 import { buildApplicationListFilter } from "../../utils/applicationFilter.utils.js";
 
-//Controller to apply to a job and then analyze the resume and send the application to the job
 const applyToJob = async (req, res) => {
   try {
     const { coverLetter = "", jobId } = req.body;
@@ -37,7 +38,6 @@ const applyToJob = async (req, res) => {
       return sendErrorRes(res, 403, null, "Candidate profile not found");
     }
 
-    // Gate-keeping: profile must be at least 90% complete to apply
     if (
       (candidate.profileCompletionPercent ?? 0) < 90 &&
       candidate.profileStatus !== "PROFILE_READY"
@@ -91,7 +91,6 @@ const applyToJob = async (req, res) => {
 
     let resumeRef = getUploadedFileRef(req.file);
 
-    // No new upload — reuse resume already on the candidate profile (server-side)
     if (!resumeRef) {
       resumeRef = candidate.resume?.trim() || "";
     }
@@ -154,7 +153,6 @@ const applyToJob = async (req, res) => {
   }
 };
 
-//Controller to get the report of the application by the candidate
 const getApplicationReport = async (req, res) => {
   try {
     const { applicationId } = req.params;
@@ -218,20 +216,16 @@ const getApplicationReport = async (req, res) => {
   }
 };
 
-//Controller to get all applications by the admin - for his company or jobs created by that admin
 const getAllApplications = async (req, res) => {
   try {
     const { page = 1, limit = 10 } = req.query;
-    //This line is to get the company of the jobs created by the admin
     const userId = req.user.id;
 
-    //This line is to get the jobs created by the admin
     const companyJob = await Jobs.findOne({ createdBy: userId });
     if (!companyJob) {
       return sendSuccessRes(res, 200, "No applications yet", { data: [] });
     }
 
-    //This line is to get the company of the jobs created by the admin
     const company = await Company.findOne({ _id: companyJob.companyId });
     if (!company) {
       return sendSuccessRes(res, 200, "No company found", { data: [] });
@@ -273,7 +267,6 @@ const getAllApplications = async (req, res) => {
   }
 };
 
-//Controller to get all applications by the company
 const getAllCompanyApplications = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -343,7 +336,6 @@ const getAllCompanyApplications = async (req, res) => {
   }
 };
 
-//Controller to get all applications by the job
 const getJobApplications = async (req, res) => {
   try {
     const { jobId } = req.params;
@@ -395,7 +387,6 @@ const getJobApplications = async (req, res) => {
   }
 };
 
-//Controller to get a single application by the admin
 const getSingleApplication = async (req, res) => {
   try {
     const { applicationId } = req.params;
@@ -494,7 +485,7 @@ const shortlistApplication = async (req, res) => {
   }
 };
 
-/** Candidate's own applications (talent pool members only). */
+
 const getMyApplications = async (req, res) => {
   try {
     const candidate = await Candidate.findOne({ userId: req.user.id });

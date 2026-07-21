@@ -1,3 +1,4 @@
+// Scheduled AI interview for a job application, including analysis results.
 import { model, Schema } from "mongoose";
 import crypto from "crypto";
 
@@ -7,34 +8,20 @@ const interviewSchema = new Schema(
     jobId: { type: Schema.Types.ObjectId, ref: "Jobs" },
     companyId: { type: Schema.Types.ObjectId, ref: "Company" },
     candidateId: { type: Schema.Types.ObjectId, ref: "Candidate" },
+    pipelineId: {
+      type: Schema.Types.ObjectId,
+      ref: "InterviewPipeline",
+      required: true,
+    },
 
     candidateName: { type: String, required: true },
     candidateEmail: { type: String, required: true },
     candidatePhone: { type: String, required: true },
 
-    // Overall label for the interview — kept broad; the actual sequence of
-    // rounds (verbal / code_review / ds_algo / design) lives in roundsPlan
-    // below, since one interview can mix multiple round types.
-    interviewType: {
-      type: String,
-      enum: [
-        "coding",
-        "design",
-        "ds_algo",
-        "coding-verbal",
-        "design-verbal",
-        "ds_algo-verbal",
-      ],
-      default: "coding",
-    },
-
-    // Server-defined plan of what rounds this interview will contain, in
-    // order. The session's `rounds` array gets built from this at start time.
-    // e.g. ["verbal", "code_review", "ds_algo"]
-    roundsPlan: {
-      type: [String],
-      default: ["verbal"],
-    },
+    // Frozen copy of pipeline.stages at invite time — editing the pipeline
+    // template later never changes an interview already sent to a candidate.
+    stagesSnapshot: { type: Schema.Types.Mixed, required: true },
+    currentStageIndex: { type: Number, default: 0 },
 
     token: {
       type: String,
@@ -48,12 +35,11 @@ const interviewSchema = new Schema(
       default: "pending",
     },
 
-    interviewVideoUrl: { type: String, default: null },
+    interviewVideoUrl: { type: String, default: null }, // one recording, whole pipeline
     scheduledAt: { type: Date, default: null },
     interviewNotes: { type: String, default: "" },
     metadata: { type: Schema.Types.Mixed, default: {} },
-    timeLimitMinutes: { type: Number, default: 45 },
-    questionsAsked: { type: Number, default: 0 },
+
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
 
@@ -107,7 +93,6 @@ const interviewSchema = new Schema(
             question: String,
             yourAnswer: String,
             feedback: String,
-            // Optional legacy field — new reports omit per-turn scores
             score: Number,
           },
         ],

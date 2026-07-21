@@ -1,17 +1,4 @@
-/**
- * Profile-only completion percent (0–100). NO interview weights.
- *
- * Weights (sum to 100):
- * - Basic contact info (phone + email): 15%
- * - Resume uploaded (non-empty URL/string): 15%
- * - Work experience (≥1 entry with company + role): 25%
- * - Education (≥1 entry with degree + institution): 20%
- * - Skills (≥3): 15%
- * - Experience level OR experience years set: 10%
- *
- * A candidate is "PROFILE_READY" (can browse/apply to jobs) at >= 90%.
- */
-
+// Calculates profile completion percent and checklist for candidate job-readiness gates.
 export const PROFILE_READY_PERCENT = 90;
 
 const COMPLETION_WEIGHTS = {
@@ -72,14 +59,6 @@ export function calculateProfileCompletionPercent(candidate) {
   return Math.min(100, Math.max(0, Math.round(percent)));
 }
 
-export function isProfileReady(candidate) {
-  return calculateProfileCompletionPercent(candidate) >= PROFILE_READY_PERCENT;
-}
-
-/**
- * Human-readable checklist of what is missing — used by the frontend
- * completion hub so the candidate knows exactly what to fill in.
- */
 export function getProfileCompletionChecklist(candidate) {
   const hasPhone = Boolean(candidate?.contactPhone?.trim());
   const hasEmail = Boolean(candidate?.contactEmail?.trim());

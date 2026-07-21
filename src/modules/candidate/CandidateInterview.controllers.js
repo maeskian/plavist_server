@@ -1,3 +1,5 @@
+// Candidate interview history and mentor analysis handlers.
+
 import Candidate from "../../models/Candidate.js";
 import Interview from "../../models/Interview.js";
 import InterviewSession from "../../models/InterviewSession.js";
@@ -39,7 +41,6 @@ function computeDurationMinutes(interview) {
 
 function resolveMentorAccess(interview) {
   const mentor = interview.candidateMentorAnalysis || {};
-  // Mentor analysis is free for all candidates.
   const isUnlocked = mentor.status === "ready" || Boolean(mentor.isUnlocked);
 
   return {
@@ -159,7 +160,6 @@ export const getCandidateMentorAnalysis = async (req, res) => {
       mentorStatus === "ready" &&
       isMentorReportIncomplete(interview.candidateMentorAnalysis?.report);
 
-    // Backfill: missing/failed analysis, or ready-but-incomplete reports
     if (
       !mentorStatus ||
       mentorStatus === "failed" ||

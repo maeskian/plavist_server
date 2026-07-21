@@ -1,3 +1,5 @@
+// Generates candidate-facing mentor coaching reports from interview transcripts.
+
 import { geminiGenerateJson } from "./vertexGemini.service.js";
 import { normalizeMentorReportData } from "../utils/mentorReportNormalize.utils.js";
 import { VERTEX_ANALYSIS_MODEL } from "../config/vertexModels.config.js";
@@ -19,7 +21,6 @@ const buildTranscript = (messages) =>
     })
     .join("\n\n");
 
-/** True when a saved/generated report is missing required coaching sections. */
 export const isMentorReportIncomplete = (report) => {
   if (!report || typeof report !== "object") return true;
   const checks = [
@@ -67,10 +68,6 @@ const MENTOR_JSON_SHAPE = `{
   "interviewTips": ["tip 1", "tip 2", "tip 3", "tip 4", "tip 5"]
 }`;
 
-/**
- * Generate a candidate-facing mentor report (teacher tone, not HR hiring lens).
- * What: whole-transcript coaching. Why: no per-turn /10 marks — actionable growth + real resources.
- */
 export const generateCandidateMentorAnalysis = async ({
   candidateName,
   interviewType,
@@ -254,7 +251,6 @@ function mergeMentorReports(primary, secondary) {
   });
 }
 
-/** Deterministic fallbacks so candidates never receive empty coaching sections. */
 function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messages }) {
   const skillList =
     Array.isArray(skills) && skills.length
@@ -318,7 +314,6 @@ function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messa
     }));
   }
   if (!next.questionByQuestion?.length) {
-    // What: qualitative Q&A coaching only. Why: no per-turn numeric marks.
     next.questionByQuestion = (aiQuestions.length ? aiQuestions : [
       "Tell me about your experience with frontend fundamentals.",
     ]).slice(0, 6).map((question, i) => ({
@@ -407,18 +402,16 @@ function ensureMinimumMentorContent(report, { firstName, jobTitle, skills, messa
   return normalizeMentorReportData(next);
 }
 
-/** Business rules for whether and how to generate mentor analysis. */
 export const getMentorAnalysisPolicy = ({
   interviewType,
   passed,
 }) => {
-  // Always generate mentor feedback so candidates can improve — free for everyone.
   const normalized =
     interviewType === "skill_based"
       ? "skill_based"
       : interviewType === "general"
         ? "general"
-        : "job_specific"; // coding | verbal | job_specific
+        : "job_specific";
 
   return {
     shouldGenerate: true,

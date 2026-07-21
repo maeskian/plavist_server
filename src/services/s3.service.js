@@ -1,3 +1,5 @@
+// S3 uploads, public URLs, presigned downloads, and object reads.
+
 import {
   S3Client,
   PutObjectCommand,
@@ -49,7 +51,6 @@ export function buildS3Key(folder, originalName) {
   return `${safeFolder}/${unique}-${sanitizeFilename(originalName)}`;
 }
 
-/** Public URL for an object (virtual-hosted style). */
 export function getPublicObjectUrl(key) {
   const bucket = getS3Bucket();
   const { region, publicUrl } = getS3Config();
@@ -120,7 +121,6 @@ export async function uploadBufferToS3({
   };
 }
 
-/** Time-limited HTTPS URL for private bucket objects (browser download/view). */
 export async function getPresignedDownloadUrl(keyOrUrl, expiresInSeconds = 3600) {
   const key = parseS3KeyFromUrl(keyOrUrl);
   if (!key) {

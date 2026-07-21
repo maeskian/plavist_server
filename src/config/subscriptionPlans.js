@@ -1,7 +1,4 @@
-/**
- * India-market pricing (INR). Amounts in paise for Razorpay (×100).
- * Free | Growth (₹2999, 14-day trial) | Pro (₹6999)
- */
+// Recruiter subscription plans, candidate payment types, and plan ID helpers.
 export const RECRUITER_TRIAL_DAYS =
   Number(process.env.RECRUITER_TRIAL_DAYS) || 14;
 
@@ -152,7 +149,6 @@ export const getRecruiterPlan = (planId) => {
 
 export const PAID_RECRUITER_PLAN_IDS = ["recruiter_growth", "recruiter_pro"];
 
-/** During Growth trial, use trialLimits instead of full plan limits. */
 export const getEffectiveLimits = (sub, plan) => {
   const base = plan?.limits || RECRUITER_PLANS.starter.limits;
   if (sub?.status === "trialing" && plan?.trialLimits) {
@@ -165,5 +161,3 @@ export const getRazorpayPlanIdForGrowth = () =>
   process.env.RAZORPAY_PLAN_RECRUITER_GROWTH ||
   process.env.RAZORPAY_PLAN_RECRUITER_PRO ||
   "";
-
-export const getRazorpayPlanIdForRecruiter = getRazorpayPlanIdForGrowth;

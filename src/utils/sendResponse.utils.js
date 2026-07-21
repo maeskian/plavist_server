@@ -1,7 +1,4 @@
-/**
- * Standard API response: { success, data, message, error }
- */
-
+// Standard JSON response helpers for API controllers.
 export const sendSuccessRes = (
   res,
   statusCode = 200,

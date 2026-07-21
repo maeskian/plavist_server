@@ -1,11 +1,15 @@
+// Scores resumes against jobs and runs recruiter trust analysis via Gemini.
+
 import {
   geminiGenerateStructuredJson,
-  RESUME_ANALYSIS_JSON_SCHEMA,
-  RESUME_TRUST_ANALYSIS_JSON_SCHEMA,
   VERTEX_ANALYSIS_MODEL,
   VERTEX_RESUME_TRUST_LOCATION,
 } from "./vertexGemini.service.js";
 import { VERTEX_RESUME_TRUST_MODEL } from "../config/vertexModels.config.js";
+import {
+  RESUME_ANALYSIS_JSON_SCHEMA,
+  RESUME_TRUST_ANALYSIS_JSON_SCHEMA,
+} from "../config/resumeJsonSchemas.config.js";
 
 const VALID_LEVELS = [
   "internship",
@@ -34,8 +38,7 @@ function mapFlatToNested(raw) {
   };
 }
 
-/** Normalize Gemini output only — no heuristic fill. Throws if invalid. */
-export function normalizeResumeAnalysisResult(raw) {
+function normalizeResumeAnalysisResult(raw) {
   const data = mapFlatToNested(raw);
   if (!data || typeof data !== "object") {
     throw new Error("Invalid resume analysis JSON from Gemini");
@@ -109,9 +112,6 @@ RESUME TEXT:
 ${resumeSnippet}`;
 }
 
-/**
- * Resume vs job analysis — Gemini only. Retries on failure; never heuristic.
- */
 export const aiResumeAnalysis = async (
   title,
   description,
@@ -169,10 +169,6 @@ function detail(score, justification, fallbackScore = 0) {
   };
 }
 
-/**
- * Recruiter trust analysis → ApplicationAnalysis.
- * Uses gemini-3.1-flash-lite on global (or VERTEX_RESUME_TRUST_LOCATION).
- */
 export const aiResumeTrustAnalysis = async ({
   resumeText,
   jobTitle,

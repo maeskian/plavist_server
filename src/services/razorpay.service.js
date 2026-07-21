@@ -1,8 +1,8 @@
+// Razorpay checkout, orders, subscriptions, and payment signature verification.
+
 import crypto from "crypto";
 import Razorpay from "razorpay";
 import {
-  getRecruiterPlan,
-  CANDIDATE_PAYMENTS,
   getRazorpayPlanIdForGrowth,
   RECRUITER_TRIAL_DAYS,
 } from "../config/subscriptionPlans.js";
@@ -26,7 +26,6 @@ export const getRazorpay = () => {
 
 export const getRazorpayKeyId = () => process.env.RAZORPAY_KEY_ID;
 
-/** Branding for Razorpay Checkout.js modal (header title). */
 export const getRazorpayCheckoutBranding = () => {
   const product = process.env.PLAVIST_PRODUCT_NAME || "Plavist";
   const legal = process.env.SUMICHA_LEGAL_NAME || "Sumicha";
@@ -90,28 +89,6 @@ export const createRazorpayOrder = async ({
   });
 };
 
-/** @deprecated Use createRecruiterProSubscription for recurring billing */
-export const createSubscriptionOrder = async ({
-  companyId,
-  userId,
-  planId,
-}) => {
-  const plan = getRecruiterPlan(planId);
-  if (!plan.pricePaise) {
-    throw new Error("This plan is free — no payment required");
-  }
-  return createRazorpayOrder({
-    amountPaise: plan.pricePaise,
-    receipt: `sub_${planId}_${Date.now()}`,
-    notes: {
-      type: "subscription_upgrade",
-      planId,
-      companyId: companyId.toString(),
-      userId: userId.toString(),
-    },
-  });
-};
-
 export const createRazorpayCustomer = async ({ name, email, contact }) => {
   const razorpay = getRazorpay();
   return razorpay.customers.create({
@@ -122,9 +99,6 @@ export const createRazorpayCustomer = async ({ name, email, contact }) => {
   });
 };
 
-/**
- * Create Growth subscription; first charge delayed until after trial.
- */
 export const createRecruiterGrowthSubscription = async ({
   companyId,
   userId,
@@ -161,9 +135,6 @@ export const createRecruiterGrowthSubscription = async ({
   return razorpay.subscriptions.create(payload);
 };
 
-/** @deprecated alias */
-export const createRecruiterProSubscription = createRecruiterGrowthSubscription;
-
 export const cancelRazorpaySubscription = async (
   subscriptionId,
   cancelAtCycleEnd = false,
@@ -175,55 +146,4 @@ export const cancelRazorpaySubscription = async (
 export const fetchRazorpaySubscription = async (subscriptionId) => {
   const razorpay = getRazorpay();
   return razorpay.subscriptions.fetch(subscriptionId);
-};
-
-export const createSkillRetryOrder = async ({ candidateId, userId }) => {
-  const { pricePaise } = CANDIDATE_PAYMENTS.skillInterviewRetry;
-  return createRazorpayOrder({
-    amountPaise: pricePaise,
-    receipt: `skill_retry_${Date.now()}`,
-    notes: {
-      type: "skill_interview_retry",
-      candidateId: candidateId.toString(),
-      userId: userId.toString(),
-    },
-  });
-};
-
-export const createGeneralRetryOrder = async ({ candidateId, userId }) => {
-  const { pricePaise } = CANDIDATE_PAYMENTS.generalInterviewRetry;
-  return createRazorpayOrder({
-    amountPaise: pricePaise,
-    receipt: `general_retry_${Date.now()}`,
-    notes: {
-      type: "general_interview_retry",
-      candidateId: candidateId.toString(),
-      userId: userId.toString(),
-    },
-  });
-};
-
-export const createAnalysisUnlockOrder = async ({
-  candidateId,
-  userId,
-  interviewId,
-  paymentType,
-}) => {
-  const pricingKey =
-    paymentType === "general_analysis_unlock"
-      ? "generalAnalysisUnlock"
-      : paymentType === "job_analysis_unlock"
-        ? "jobAnalysisUnlock"
-        : "skillAnalysisUnlock";
-  const { pricePaise } = CANDIDATE_PAYMENTS[pricingKey];
-  return createRazorpayOrder({
-    amountPaise: pricePaise,
-    receipt: `analysis_${Date.now()}`,
-    notes: {
-      type: paymentType,
-      candidateId: candidateId.toString(),
-      userId: userId.toString(),
-      interviewId: interviewId.toString(),
-    },
-  });
 };

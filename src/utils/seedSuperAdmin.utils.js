@@ -1,3 +1,4 @@
+// Creates the default super-admin user on server startup if none exists.
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 

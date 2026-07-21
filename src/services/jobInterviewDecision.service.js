@@ -1,3 +1,5 @@
+// Accepts or rejects job applications after AI interview using dual score thresholds.
+
 import Application from "../models/Application.js";
 import Interview from "../models/Interview.js";
 import Jobs from "../models/Jobs.js";
@@ -10,9 +12,6 @@ import {
 const PASS_SCORE = 70;
 const PASS_RESUME_MATCH = 70;
 
-/**
- * Strict dual-threshold: interview score AND resume match must both clear 70.
- */
 export const handleJobInterviewDecision = async ({
   applicationId,
   interviewId,

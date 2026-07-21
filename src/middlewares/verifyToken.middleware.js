@@ -1,7 +1,7 @@
+// JWT bearer token verification; attaches decoded user to req.user.
 import jwt from "jsonwebtoken";
 
 const verifyToken = (req, res, next) => {
-  //Getting the token from the Authorization header
   const authHeader = req.headers["authorization"];
 
   if (!authHeader) {
@@ -13,7 +13,6 @@ const verifyToken = (req, res, next) => {
       .json({ message: "Invalid authorization header format" });
   }
 
-  // The token is usually in the format "Bearer <token>" so we split it and get the second part which is the actual token
   const token = authHeader && authHeader.split(" ")[1];
 
   if (!token) {
@@ -22,7 +21,7 @@ const verifyToken = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; // Attach user info to request object which we can access by const userId = req.user.id and const userRole = req.user.role in the route handlers
+    req.user = decoded;
     next();
   } catch (error) {
     console.error("Token verification failed:", error);

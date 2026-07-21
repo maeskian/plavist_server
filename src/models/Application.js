@@ -1,3 +1,4 @@
+// Candidate application to a job, including resume and AI analysis results.
 import { Schema, model } from "mongoose";
 
 const applicationSchema = new Schema(
@@ -61,7 +62,6 @@ const applicationSchema = new Schema(
       ],
       default: "pending",
     },
-    // Set when the candidate fails the job-specific interview (Application status becomes "rejected")
     rejectedAt: { type: Date, default: null },
     extractedSkills: [{ type: String }],
     experienceLevel: {

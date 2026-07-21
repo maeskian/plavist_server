@@ -1,9 +1,10 @@
-import "./config/loadEnv.js";
+// Express app: CORS, Razorpay webhook (raw body), health checks, and /api routes.
 
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import appRoutes from "./routes/index.js";
+import { razorpayWebhook } from "./modules/payments/Payments.controllers.js";
 
 const corsOrigins = [
   "http://localhost:3000",
@@ -17,17 +18,9 @@ if (process.env.FRONTEND_URL) {
   corsOrigins.push(process.env.FRONTEND_URL.replace(/\/$/, ""));
 }
 
-const CorsOptions = {
-  origin: corsOrigins,
-  credentials: true,
-};
-
-import { razorpayWebhook } from "./modules/payments/Payments.controllers.js";
-
 const app = express();
-app.use(cors(CorsOptions));
+app.use(cors({ origin: corsOrigins, credentials: true }));
 
-// Razorpay webhook needs raw body for signature verification
 app.post(
   "/api/payments/webhook/razorpay",
   express.raw({ type: "application/json" }),
@@ -92,14 +85,11 @@ app.get("/api/health/vertex", async (req, res) => {
       VERTEX_TTS_MODEL,
       geminiGenerateJson,
     } = await import("./services/vertexGemini.service.js");
-    const { INTERVIEW_POLISH_SPOKEN, INTERVIEW_LLM_SCORING } =
-      await import("./config/vertexModels.config.js");
-
     const started = Date.now();
-    // gemini-2.5 uses thinking tokens — keep budget high enough for a tiny JSON reply
     const ping = await geminiGenerateJson({
       model: VERTEX_FAST_MODEL,
-      userPrompt: 'Reply with only this JSON object and nothing else: {"ok":true}',
+      userPrompt:
+        'Reply with only this JSON object and nothing else: {"ok":true}',
       maxOutputTokens: 256,
       temperature: 0,
     });
@@ -116,10 +106,6 @@ app.get("/api/health/vertex", async (req, res) => {
           analysis: VERTEX_ANALYSIS_MODEL,
           tts: VERTEX_TTS_MODEL,
         },
-        interview: {
-          polishSpoken: INTERVIEW_POLISH_SPOKEN,
-          llmScoring: INTERVIEW_LLM_SCORING,
-        },
         ping,
         latencyMs,
       },
@@ -133,7 +119,6 @@ app.get("/api/health/vertex", async (req, res) => {
   }
 });
 
-//main routes of the application are in app routes
 app.use("/api", appRoutes);
 
 export default app;

@@ -1,3 +1,5 @@
+// Handles Razorpay subscription webhook events and syncs local billing state.
+
 import CompanySubscription from "../models/CompanySubscription.js";
 import Payment from "../models/Payment.js";
 import {

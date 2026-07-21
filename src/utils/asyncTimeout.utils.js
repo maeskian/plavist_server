@@ -1,4 +1,4 @@
-/** Reject if promise does not settle within ms. */
+// Rejects a promise if it does not settle within the given milliseconds.
 export function withTimeout(promise, ms, label = "Operation") {
   let timer;
   const timeout = new Promise((_, reject) => {

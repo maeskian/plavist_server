@@ -1,10 +1,6 @@
+// Converts interview session documents into conversation messages and legacy migration helpers.
 import InterviewSession from "../models/InterviewSession.js";
 
-/**
- * Flatten InterviewSession turns into the conversation message shape
- * the frontend and analysis jobs expect (role, content, type, timestamp).
- * What: no per-turn scores. Why: recruiters get a full transcript + holistic summary, not /10 marks.
- */
 export const sessionToConversationMessages = (session) => {
   if (!session?.turns?.length) return [];
 
@@ -16,10 +12,6 @@ export const sessionToConversationMessages = (session) => {
   }));
 };
 
-/**
- * What: plain-text dump of code-review tasks from the session.
- * Why: final + mentor analysis must see coding exercises, not only spoken turns.
- */
 export const sessionCodeTasksSummary = (session) => {
   const tasks = session?.codeTasks || [];
   if (!tasks.length) return "";
@@ -37,10 +29,6 @@ export const sessionCodeTasksSummary = (session) => {
     .join("\n\n");
 };
 
-/**
- * What: one-time flatten of old rounds[] sessions into turns[].
- * Why: transcript API + live resume both need the flat turns shape.
- */
 export const migrateLegacySession = async (sessionDoc) => {
   if (!sessionDoc) return null;
 

@@ -1,8 +1,7 @@
+// Calculates and persists the candidate plavist profile quality score.
 import Candidate from "../models/Candidate.js";
 import { syncProfileStatus } from "./candidateProfileStatus.utils.js";
 
-// Profile quality only — interview completion no longer affects the score
-// (general/skill platform interviews were removed in Phase 1).
 const SCORE_WEIGHTS = {
   base: 25,
   resume: 20,

@@ -1,8 +1,10 @@
+// Parses resume text into a structured candidate profile draft for user review.
+
 import {
   geminiGenerateStructuredJson,
-  RESUME_PROFILE_PARSE_JSON_SCHEMA,
   VERTEX_ANALYSIS_MODEL,
 } from "./vertexGemini.service.js";
+import { RESUME_PROFILE_PARSE_JSON_SCHEMA } from "../config/resumeJsonSchemas.config.js";
 import {
   extractSkillsFromResume,
   inferExperienceLevel,
@@ -35,10 +37,6 @@ const DEGREE_HINTS = [
   "Ph.D",
 ];
 
-/**
- * Parse raw resume text into a structured candidate profile draft.
- * Does NOT persist — caller shows preview for user edits before save.
- */
 export async function parseResumeToCandidateProfile(extractedText) {
   const text = String(extractedText || "").slice(0, 14000);
   if (!text.trim()) {

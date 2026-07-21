@@ -1,3 +1,4 @@
+// Recruiter subscription plans, trial, checkout, and usage.
 import Company from "../../models/Company.js";
 import Payment from "../../models/Payment.js";
 import User from "../../models/User.js";
@@ -62,7 +63,7 @@ export const getMySubscription = async (req, res) => {
   }
 };
 
-/** Start 14-day trial — creates Razorpay subscription (charge after trial) */
+
 export const startTrialSubscription = async (req, res) => {
   try {
     const company = await Company.findOne({ createdBy: req.user.id });
@@ -240,12 +241,12 @@ export const cancelMySubscription = async (req, res) => {
   }
 };
 
-/** @deprecated — redirects clients to startTrialSubscription */
+
 export const createUpgradeOrder = async (req, res) => {
   return startTrialSubscription(req, res);
 };
 
-/** @deprecated */
+
 export const verifyUpgradePayment = async (req, res) => {
   if (req.body.razorpay_subscription_id) {
     return verifySubscriptionCheckout(req, res);

@@ -1,3 +1,5 @@
+// Company AI settings get, upsert, and delete handlers.
+
 import AiSettings, { DEFAULT_AI_SETTINGS } from "../../models/AiSettings.js";
 import Company from "../../models/Company.js";
 import {
@@ -6,7 +8,6 @@ import {
   sendValidationRes,
 } from "../../utils/sendResponse.utils.js";
 
-// Get settings for the logged-in user's company
 const getAiSettings = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -18,7 +19,6 @@ const getAiSettings = async (req, res) => {
 
     const settings = await AiSettings.findOne({ companyId: company._id });
 
-    // Return defaults if no settings saved yet
     if (!settings) {
       return sendSuccessRes(res, 200, "Using default AI settings", {
         settings: DEFAULT_AI_SETTINGS,
@@ -33,7 +33,6 @@ const getAiSettings = async (req, res) => {
   }
 };
 
-// Create or update settings (upsert)
 const upsertAiSettings = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -73,7 +72,6 @@ const upsertAiSettings = async (req, res) => {
   }
 };
 
-// Delete settings (revert to defaults)
 const deleteAiSettings = async (req, res) => {
   try {
     const userId = req.user.id;

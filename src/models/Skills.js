@@ -1,3 +1,4 @@
+// Canonical skill names used across jobs and candidate profiles.
 import { Schema, model } from "mongoose";
 
 const skillSchema = new Schema({

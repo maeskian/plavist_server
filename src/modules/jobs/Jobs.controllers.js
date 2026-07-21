@@ -1,3 +1,4 @@
+// Job CRUD, AI creation, stats, and public job board.
 import Jobs from "../../models/Jobs.js";
 import Company from "../../models/Company.js";
 import Skill from "../../models/Skills.js";
@@ -14,13 +15,11 @@ import mongoose from "mongoose";
 import { notifyMatchingCandidates } from "../../services/notifyTalentPool.service.js";
 import { assertCanPublishJob } from "../../services/subscription.service.js";
 
-// Normalize skills: lowercase + trim, remove blanks, deduplicate
 const normalizeSkills = (raw) => {
   const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
   return [...new Set(arr.map((s) => s.toLowerCase().trim()).filter(Boolean))];
 };
 
-// Upsert skills into the Skills collection so they become discoverable
 const registerSkills = async (skills) => {
   if (!skills.length) return;
   await Skill.bulkWrite(
@@ -55,7 +54,6 @@ const buildLocationObj = (location) => {
   return locationObj;
 };
 
-//Controller for creating a job manually
 const createJob = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -180,7 +178,6 @@ const createJob = async (req, res) => {
   }
 };
 
-//Controller for creating a job with AI (persists as draft by default)
 const createJobWithAI = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -225,7 +222,6 @@ const createJobWithAI = async (req, res) => {
       );
     }
 
-    // Build overrides from user-provided optional fields so AI respects them
     const overrides = { workType };
     if (mode) overrides.mode = mode;
     if (experienceLevel) overrides.experienceLevel = experienceLevel;
@@ -307,7 +303,6 @@ const createJobWithAI = async (req, res) => {
   }
 };
 
-//Controller for getting jobs created by a recruiter
 const getMyJobs = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -349,10 +344,8 @@ const getMyJobs = async (req, res) => {
       .limit(limitNum)
       .sort({ createdAt: -1 });
 
-    //Get Total count for pagination
     const total = await Jobs.countDocuments(filter);
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -376,7 +369,6 @@ const getMyJobs = async (req, res) => {
   }
 };
 
-//Controller for getting all jobs for a public job board
 const getJobs = async (req, res) => {
   try {
     const {
@@ -393,7 +385,6 @@ const getJobs = async (req, res) => {
     const limitNum = parseInt(limit) || 10;
     const skip = (pageNum - 1) * limitNum;
 
-    // Gate-keeping: only published roles are visible on the public job board
     const filter = { status: "published" };
 
     if (search) {
@@ -436,10 +427,8 @@ const getJobs = async (req, res) => {
       .limit(limitNum)
       .sort({ createdAt: -1 });
 
-    //Get Total count for pagination
     const total = await Jobs.countDocuments(filter);
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -463,7 +452,6 @@ const getJobs = async (req, res) => {
   }
 };
 
-//Controller for getting a job by ID
 const getJobById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -484,7 +472,6 @@ const getJobById = async (req, res) => {
   }
 };
 
-//Controller for updating a job like status and all other details
 const updateJob = async (req, res) => {
   try {
     const { id } = req.params;
@@ -538,7 +525,6 @@ const updateJob = async (req, res) => {
   }
 };
 
-//Controller for deleting a job
 const deleteJob = async (req, res) => {
   try {
     const { id } = req.params;
@@ -569,7 +555,6 @@ const deleteJob = async (req, res) => {
   }
 };
 
-//Get Job Stats - Number of Total Appplications, Pending Applications, SHortlisted application, AI Interview Done
 const singleJobStat = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -583,15 +568,11 @@ const singleJobStat = async (req, res) => {
       return sendErrorRes(res, 404, null, "Job not found");
     }
 
-    //this aggregation will give us total applications, pending applications, shortlisted applications and ai interviews done for a particular job
     const statsAgg = await Application.aggregate([
-      //Here $match is used to filter applications for the particular jobId
       { $match: { jobId: new mongoose.Types.ObjectId(id) } },
 
-      //Here we are grouping the applications and calculating the total applications, pending applications, shortlisted applications and ai interviews done using $sum and $cond
       {
         $group: {
-          //_id : null means we are grouping all the applications together, we can also group by jobId if we want stats for multiple jobs in one go
           _id: null,
           totalApplications: { $sum: 1 },
           pendingApplications: {
@@ -634,7 +615,6 @@ const singleJobStat = async (req, res) => {
   }
 };
 
-//Get Stats for all Jobs created by me - Total Jobs, Total Published Jobs, Total Draft Jobs, Total Closed Jobs, Total Paused Jobs
 const jobsStats = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -692,7 +672,6 @@ const jobsStats = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Get ALL jobs across all companies ───
 const getAllJobsAdmin = async (req, res) => {
   try {
     const { page, limit, search, status, experienceLevel, workType } =
@@ -742,7 +721,6 @@ const getAllJobsAdmin = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Platform-wide job stats ───
 const jobsStatsAdmin = async (req, res) => {
   try {
     const statsAgg = await Jobs.aggregate([

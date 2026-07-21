@@ -1,3 +1,4 @@
+// Candidate job search preferences linked to their profile.
 import { Schema, model } from "mongoose";
 
 const JobPreferenceSchema = new Schema({

@@ -1,4 +1,5 @@
-import mongoose from "mongoose";
+// User profile and super-admin user management handlers.
+
 import User from "../../models/User.js";
 import Candidate from "../../models/Candidate.js";
 import Company from "../../models/Company.js";
@@ -12,7 +13,6 @@ import {
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
 
-// ─── Super Admin: Get all users with pagination, search & filter ───
 const getAllUsers = async (req, res) => {
   try {
     let { page = 1, limit = 10, search, role } = req.query;
@@ -54,7 +54,6 @@ const getAllUsers = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Get a single user with company + stats ───
 const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -72,7 +71,6 @@ const getUserById = async (req, res) => {
       candidateProfile = await Candidate.findOne({ userId: user._id });
     }
 
-    // Fetch company & stats for admin users
     let company = null;
     let stats = null;
     if (user.role === "admin") {
@@ -103,7 +101,6 @@ const getUserById = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Get all users with their company & stats in bulk ───
 const getAllUsersWithStats = async (req, res) => {
   try {
     let { page = 1, limit = 10, search, role } = req.query;
@@ -128,7 +125,6 @@ const getAllUsersWithStats = async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    // Enrich each user with company and stats
     const enriched = await Promise.all(
       users.map(async (user) => {
         const entry = { ...user, company: null, stats: null };
@@ -174,7 +170,6 @@ const getAllUsersWithStats = async (req, res) => {
   }
 };
 
-// ─── Any authenticated user: Get own profile ───
 const getUserProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -204,7 +199,6 @@ const getUserProfile = async (req, res) => {
   }
 };
 
-// ─── Any authenticated user: Update own profile ───
 const updateMyProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -229,7 +223,6 @@ const updateMyProfile = async (req, res) => {
   }
 };
 
-// ─── Any authenticated user: Delete own account ───
 const deleteMyAccount = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -244,7 +237,6 @@ const deleteMyAccount = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Update any user ───
 const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
@@ -272,7 +264,6 @@ const updateUser = async (req, res) => {
   }
 };
 
-// ─── Super Admin: Delete any user ───
 const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;

@@ -1,9 +1,7 @@
-import Application from "../../models/Application.js";
+// Interview lifecycle, stats, TTS, and transcript endpoints.
+// Invite/create lives in interviews/InterviewCreate.controller.js (pipeline-aware).
 import Interview from "../../models/Interview.js";
 import Company from "../../models/Company.js";
-import AiSettings, {
-  DEFAULT_INTERVIEW_SETTINGS,
-} from "../../models/AiSettings.js";
 import {
   sendSuccessRes,
   sendErrorRes,
@@ -19,124 +17,14 @@ import {
   TTS_OUTPUT_MIME,
 } from "../../services/vertexGemini.service.js";
 import { buildS3Key, uploadBufferToS3 } from "../../services/s3.service.js";
-import {
-  assertCanScheduleInterview,
-  incrementInterviewScheduledUsage,
-} from "../../services/subscription.service.js";
 import InterviewSession from "../../models/InterviewSession.js";
 import {
   sessionToConversationMessages,
   migrateLegacySession,
 } from "../../utils/interviewSessionMessages.utils.js";
+import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
+import { scheduleInterview } from "../interviews/InterviewCreate.controller.js";
 
-const getEffectiveInterviewSettings = (settings) => ({
-  ...DEFAULT_INTERVIEW_SETTINGS,
-  ...(settings || {}),
-});
-
-const resolveInterviewTypeFromJobCategory = (jobCategory) =>
-  jobCategory === "design" ? "verbal" : "coding";
-
-//Controller for scheduling an interview
-const scheduleInterview = async (applicationId, options = {}) => {
-  try {
-    const { scheduledAt, interviewNotes } = options;
-    const application = await Application.findById(applicationId)
-      .populate("jobId")
-      .populate("companyId", "name");
-
-    if (!application) {
-      console.error(`[AutoSchedule] Application ${applicationId} not found`);
-      return { success: false, error: "Application not found" };
-    }
-
-    const job = application.jobId;
-    const companyName = application.companyId?.name || "Company";
-
-    const existingInterview = await Interview.findOne({
-      applicationId,
-      status: { $in: ["pending", "in_progress"] },
-    });
-
-    if (existingInterview) {
-      console.error(
-        `[AutoSchedule] Interview for application ${applicationId} already exists`,
-      );
-      return {
-        success: true,
-        alreadyExists: true,
-        interviewUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${existingInterview.token}`,
-      };
-    }
-
-    const quotaCheck = await assertCanScheduleInterview(job.companyId);
-    if (!quotaCheck.allowed) {
-      return {
-        success: false,
-        error: quotaCheck.message,
-        code: quotaCheck.code,
-      };
-    }
-
-    // Load AI settings for this company (if any)
-    const aiSettings = await AiSettings.findOne({ companyId: job.companyId });
-    const timeLimitMinutes = aiSettings?.interview?.timeLimitMinutes || 30;
-
-    const jobCategory = application.type || job.type || "coding";
-    const interviewType = resolveInterviewTypeFromJobCategory(jobCategory);
-
-    application.status = "ai_interview_scheduled";
-    await application.save();
-
-    const newInterview = await Interview.create({
-      applicationId,
-      jobId: job._id,
-      companyId: job.companyId,
-      candidateId: application.candidateId,
-      candidateName: application.applicantName,
-      candidateEmail: application.applicantEmail,
-      candidatePhone: application.applicantPhoneNumber || "",
-      interviewType,
-      scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
-      interviewNotes: interviewNotes || "",
-      timeLimitMinutes,
-      status: "pending",
-    });
-
-    const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${newInterview.token}`;
-
-    try {
-      await emailQueue.add("send-interview-invite", {
-        to: application.applicantEmail,
-        candidateName: application.applicantName,
-        jobTitle: job.title,
-        companyName,
-        interviewUrl,
-        scheduledAt,
-        jobDescription: job.description,
-      });
-    } catch (emailError) {
-      console.error(
-        `[AutoSchedule] ⚠️ Failed to send email (non-critical): ${emailError.message}`,
-      );
-    }
-
-    await incrementInterviewScheduledUsage(job.companyId);
-
-    return {
-      success: true,
-      interviewUrl,
-      token: newInterview.token,
-      candidateName: application.applicantName,
-      candidateEmail: application.applicantEmail,
-    };
-  } catch (error) {
-    console.error("[AutoSchedule] Error:", error);
-    return { success: false, error: error.message };
-  }
-};
-
-//Controller for getting all interviews
 const getAllInterviews = async (req, res) => {
   try {
     const {
@@ -182,7 +70,6 @@ const getAllInterviews = async (req, res) => {
 
     const total = await Interview.countDocuments(filter);
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -206,7 +93,6 @@ const getAllInterviews = async (req, res) => {
   }
 };
 
-//Controller for getting company interviews
 const getCompanyInterviews = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -246,7 +132,6 @@ const getCompanyInterviews = async (req, res) => {
       ...filter,
     });
 
-    // Pagination calculations
     const totalPages = Math.ceil(total / limitNum);
     const hasNextPage = pageNum < totalPages;
     const hasPrevPage = pageNum > 1;
@@ -300,7 +185,6 @@ const uploadInterviewVideo = async (req, res) => {
       videoUrl: interview.interviewVideoUrl,
     });
   } catch (error) {
-    // Handle multer-specific errors with a clear message
     if (error.code === "LIMIT_FILE_SIZE") {
       return sendErrorRes(res, 413, null, "Video file is too large to upload");
     }
@@ -309,11 +193,9 @@ const uploadInterviewVideo = async (req, res) => {
   }
 };
 
-//Controller for manually ending an interview (e.g. candidate clicks "End Interview")
 const endInterview = async (req, res) => {
   try {
     const { token } = req.params;
-    // What: client live transcript (authoritative when WS saves dropped turns).
     const clientTranscript = normalizeClientTranscript(req.body?.transcript);
 
     const existingInterview = await Interview.findOne({ token })
@@ -329,7 +211,6 @@ const endInterview = async (req, res) => {
       );
     }
 
-    // What: always prefer a longer client transcript. Why: recruiter page needs the full conversation.
     const backfilled = await upsertSessionTranscript(
       existingInterview._id,
       clientTranscript,
@@ -345,7 +226,6 @@ const endInterview = async (req, res) => {
       existingInterview.status === "completed" ||
       existingInterview.status === "analyzed"
     ) {
-      // Re-queue analysis when we just recovered a full transcript after a thin session save
       if (backfilled) {
         await finalAnalysisQueue.add("generate-final-analysis", {
           interviewId: existingInterview._id.toString(),
@@ -388,12 +268,10 @@ const endInterview = async (req, res) => {
         )
       : null;
 
-    // What: queue holistic final analysis only. Why: no per-turn /10 scoring.
     await finalAnalysisQueue.add("generate-final-analysis", {
       interviewId: existingInterview._id.toString(),
     });
 
-    // Send completion email
     try {
       await emailQueue.add("send-interview-complete", {
         to: existingInterview.candidateEmail,
@@ -426,7 +304,7 @@ const endInterview = async (req, res) => {
   }
 };
 
-/** Normalize live UI lines into InterviewSession turn shape. */
+
 function normalizeClientTranscript(transcript) {
   if (!Array.isArray(transcript)) return [];
   return transcript
@@ -444,10 +322,7 @@ function normalizeClientTranscript(transcript) {
     .filter(Boolean);
 }
 
-/**
- * What: replace thin/empty session turns with the full client transcript.
- * Why: overlapping Live saves previously left only the intro turn in Mongo.
- */
+
 async function upsertSessionTranscript(interviewId, turns) {
   if (!turns.length) return false;
 
@@ -473,7 +348,6 @@ async function upsertSessionTranscript(interviewId, turns) {
   return true;
 }
 
-// ─── Interview Stats — Admin (company-scoped) ───
 const getInterviewStats = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -540,7 +414,6 @@ const getInterviewStats = async (req, res) => {
   }
 };
 
-// ─── Interview Stats — Super Admin (platform-wide) ───
 const getInterviewStatsAdmin = async (req, res) => {
   try {
     const [byStatus, byCompany, recentInterviews, avgScoreAgg] =
@@ -609,7 +482,6 @@ const getInterviewStatsAdmin = async (req, res) => {
   }
 };
 
-// Controller to generate TTS audio via Vertex AI (Gemini TTS) and stream to client
 const generateTTSAudio = async (req, res) => {
   try {
     const { token } = req.params;
@@ -643,7 +515,6 @@ const generateTTSAudio = async (req, res) => {
   }
 };
 
-// ─── Interview Detail — Admin (company-scoped, by interview ID) ───
 const getInterviewById = async (req, res) => {
   try {
     const { interviewId } = req.params;
@@ -666,9 +537,13 @@ const getInterviewById = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    // What: interview metadata only. Why: full transcript comes from dedicated transcript API.
+    const interviewDoc = interview.toObject();
+    interviewDoc.interviewVideoUrl = await toDownloadableUrl(
+      interviewDoc.interviewVideoUrl,
+    );
+
     sendSuccessRes(res, 200, "Interview details fetched successfully", {
-      interview,
+      interview: interviewDoc,
     });
   } catch (error) {
     console.error("Error in getInterviewById controller:", error);
@@ -676,10 +551,7 @@ const getInterviewById = async (req, res) => {
   }
 };
 
-/**
- * What: load InterviewSession turns for one interview.
- * Why: recruiter UI needs a dedicated transcript endpoint (not bundled in detail).
- */
+
 const getInterviewTranscript = async (req, res) => {
   try {
     const { interviewId } = req.params;
@@ -719,25 +591,6 @@ const getInterviewTranscript = async (req, res) => {
   }
 };
 
-// What: old HTTP code-exec path removed. Why: live interview handles code review via Gemini tools.
-const runCode = async (req, res) => {
-  return sendErrorRes(
-    res,
-    410,
-    null,
-    "Code execution is not available in the live interview flow",
-  );
-};
-
-const submitCode = async (req, res) => {
-  return sendErrorRes(
-    res,
-    410,
-    null,
-    "Code submit is not available in the live interview flow",
-  );
-};
-
 export {
   scheduleInterview,
   getAllInterviews,
@@ -749,6 +602,4 @@ export {
   getInterviewById,
   getInterviewTranscript,
   uploadInterviewVideo,
-  runCode,
-  submitCode,
 };
