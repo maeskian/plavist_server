@@ -7,10 +7,7 @@ import {
   sendErrorRes,
   sendPaginatedResponse,
 } from "../../utils/sendResponse.utils.js";
-import {
-  finalAnalysisQueue,
-  emailQueue,
-} from "../../helpers/queues.js";
+import { emailQueue } from "../../helpers/queues.js";
 
 import {
   convertTextToSpeech,
@@ -24,6 +21,7 @@ import {
 } from "../../utils/interviewSessionMessages.utils.js";
 import { toDownloadableUrl } from "../../utils/fileAccess.utils.js";
 import { scheduleInterview } from "../interviews/InterviewCreate.controller.js";
+import { completeCurrentStage } from "../interviews/completeCurrentStage.js";
 
 const getAllInterviews = async (req, res) => {
   try {
@@ -169,7 +167,16 @@ const uploadInterviewVideo = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const folderPath = `interviews/${interview._id}`;
+    const stageOrder = interview.currentStageIndex || 0;
+    const session = await InterviewSession.findOne({
+      interviewId: interview._id,
+      stageOrder,
+    });
+    if (!session) {
+      return sendErrorRes(res, 404, null, "Current stage session not found");
+    }
+
+    const folderPath = `interviews/${interview._id}/stage-${stageOrder}`;
     const s3Key = buildS3Key(folderPath, `recording.webm`);
 
     const uploadResult = await uploadBufferToS3({
@@ -178,11 +185,12 @@ const uploadInterviewVideo = async (req, res) => {
       contentType: file.mimetype,
     });
 
-    interview.interviewVideoUrl = uploadResult.url;
-    await interview.save();
+    session.videoUrl = uploadResult.url;
+    await session.save();
 
     return sendSuccessRes(res, 200, "Video uploaded successfully", {
-      videoUrl: interview.interviewVideoUrl,
+      videoUrl: session.videoUrl,
+      stageOrder,
     });
   } catch (error) {
     if (error.code === "LIMIT_FILE_SIZE") {
@@ -211,27 +219,10 @@ const endInterview = async (req, res) => {
       );
     }
 
-    const backfilled = await upsertSessionTranscript(
-      existingInterview._id,
-      clientTranscript,
-    );
-    if (backfilled) {
-      existingInterview.questionsAsked = clientTranscript.filter(
-        (t) => t.role === "ai",
-      ).length;
-      await existingInterview.save();
-    }
-
     if (
       existingInterview.status === "completed" ||
       existingInterview.status === "analyzed"
     ) {
-      if (backfilled) {
-        await finalAnalysisQueue.add("generate-final-analysis", {
-          interviewId: existingInterview._id.toString(),
-        });
-      }
-
       const timeTaken = existingInterview.startedAt
         ? Math.round(
             (Date.now() - new Date(existingInterview.startedAt).getTime()) /
@@ -241,10 +232,9 @@ const endInterview = async (req, res) => {
 
       return sendSuccessRes(res, 200, "Interview already completed", {
         interviewComplete: true,
+        done: true,
         interviewId: existingInterview._id,
-        questionsAsked: existingInterview.questionsAsked,
         timeTaken,
-        transcriptBackfilled: backfilled,
       });
     }
 
@@ -257,9 +247,9 @@ const endInterview = async (req, res) => {
       );
     }
 
-    existingInterview.status = "completed";
-    existingInterview.completedAt = new Date();
-    await existingInterview.save();
+    const result = await completeCurrentStage(existingInterview, {
+      turns: clientTranscript,
+    });
 
     const timeTaken = existingInterview.startedAt
       ? Math.round(
@@ -268,42 +258,50 @@ const endInterview = async (req, res) => {
         )
       : null;
 
-    await finalAnalysisQueue.add("generate-final-analysis", {
-      interviewId: existingInterview._id.toString(),
-    });
-
-    try {
-      await emailQueue.add("send-interview-complete", {
-        to: existingInterview.candidateEmail,
-        candidateName: existingInterview.candidateName,
-        jobTitle: existingInterview.jobId?.title || "the position",
-        companyName: existingInterview.companyId?.name,
-        timeTaken,
-      });
-    } catch (emailError) {
-      console.error(
-        "[EndInterview] Email send failed (non-critical):",
-        emailError.message,
-      );
+    if (result.done) {
+      try {
+        await emailQueue.add("send-interview-complete", {
+          to: existingInterview.candidateEmail,
+          candidateName: existingInterview.candidateName,
+          jobTitle: existingInterview.jobId?.title || "the position",
+          companyName: existingInterview.companyId?.name,
+          timeTaken,
+        });
+      } catch (emailError) {
+        console.error(
+          "[EndInterview] Email send failed (non-critical):",
+          emailError.message,
+        );
+      }
     }
 
     return sendSuccessRes(
       res,
       200,
-      "Interview ended — analysis has been queued",
+      result.done
+        ? "Interview ended — analysis has been queued"
+        : "Stage ended — ready for next stage",
       {
-        interviewComplete: true,
+        interviewComplete: result.done,
+        done: result.done,
         interviewId: existingInterview._id,
-        questionsAsked: existingInterview.questionsAsked,
+        stageOrder: result.stageOrder,
+        nextStage: result.nextStage
+          ? {
+              type: result.nextStage.type,
+              label: result.nextStage.label,
+              order: result.nextStage.order,
+              durationMinutes: result.nextStage.durationMinutes,
+            }
+          : null,
         timeTaken,
       },
     );
   } catch (error) {
     console.error("Error in endInterview controller:", error);
-    sendErrorRes(res, 500, error, "Failed to end interview");
+    sendErrorRes(res, 500, error, error.message || "Failed to end interview");
   }
 };
-
 
 function normalizeClientTranscript(transcript) {
   if (!Array.isArray(transcript)) return [];
@@ -320,32 +318,6 @@ function normalizeClientTranscript(transcript) {
       return role && text ? { role, text } : null;
     })
     .filter(Boolean);
-}
-
-
-async function upsertSessionTranscript(interviewId, turns) {
-  if (!turns.length) return false;
-
-  const session = await InterviewSession.findOne({ interviewId });
-  const existingLen = session?.turns?.length || 0;
-  if (turns.length <= existingLen) return false;
-
-  if (session) {
-    await InterviewSession.updateOne(
-      { _id: session._id },
-      { $set: { turns } },
-    );
-  } else {
-    await InterviewSession.create({
-      interviewId,
-      turns,
-      codeReviewsRemaining: 0,
-      activeCodeTask: null,
-      codeTasks: [],
-      wrapUpSent: true,
-    });
-  }
-  return true;
 }
 
 const getInterviewStats = async (req, res) => {
@@ -542,6 +514,29 @@ const getInterviewById = async (req, res) => {
       interviewDoc.interviewVideoUrl,
     );
 
+    const sessions = await InterviewSession.find({
+      interviewId: interview._id,
+    })
+      .sort({ stageOrder: 1 })
+      .lean();
+
+    interviewDoc.stages = await Promise.all(
+      sessions.map(async (session) => {
+        const snap = (interview.stagesSnapshot || [])[session.stageOrder];
+        return {
+          stageOrder: session.stageOrder,
+          stageType: session.stageType,
+          stageLabel: snap?.label || session.stageType,
+          status: session.status,
+          durationMinutes: session.durationMinutes,
+          videoUrl: await toDownloadableUrl(session.videoUrl),
+          aiAnalysis: session.aiAnalysis || null,
+          startedAt: session.startedAt,
+          completedAt: session.completedAt,
+        };
+      }),
+    );
+
     sendSuccessRes(res, 200, "Interview details fetched successfully", {
       interview: interviewDoc,
     });
@@ -565,25 +560,43 @@ const getInterviewTranscript = async (req, res) => {
     const interview = await Interview.findOne({
       _id: interviewId,
       companyId: company._id,
-    }).select("_id");
+    }).select("_id stagesSnapshot");
 
     if (!interview) {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    let session = await InterviewSession.findOne({
-      interviewId: interview._id,
-    });
-    if (session) {
-      session = await migrateLegacySession(session);
-    }
+    const snapshot = interview.stagesSnapshot || [];
 
-    const transcript = sessionToConversationMessages(session);
+    let sessions = await InterviewSession.find({
+      interviewId: interview._id,
+    }).sort({ stageOrder: 1 });
+
+    sessions = await Promise.all(
+      sessions.map((s) => migrateLegacySession(s)),
+    );
+
+    const stages = await Promise.all(
+      sessions.map(async (session) => {
+        const snap = snapshot[session.stageOrder];
+        return {
+          stageOrder: session.stageOrder,
+          stageType: session.stageType,
+          stageLabel: snap?.label || session.stageType,
+          status: session.status,
+          videoUrl: await toDownloadableUrl(session.videoUrl),
+          aiAnalysis: session.aiAnalysis || null,
+          turnCount: session.turns?.length || 0,
+          transcript: sessionToConversationMessages(session),
+        };
+      }),
+    );
 
     sendSuccessRes(res, 200, "Interview transcript fetched successfully", {
       interviewId: interview._id,
-      turnCount: transcript.length,
-      transcript,
+      stages,
+      turnCount: stages.reduce((n, s) => n + s.turnCount, 0),
+      transcript: stages.flatMap((s) => s.transcript),
     });
   } catch (error) {
     console.error("Error in getInterviewTranscript controller:", error);

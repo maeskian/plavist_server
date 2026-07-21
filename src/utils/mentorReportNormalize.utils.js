@@ -94,7 +94,6 @@ export function normalizeMentorReportData(raw) {
   return {
     executiveSummary: String(data.executiveSummary || "").trim(),
     highlights: coerceStringArray(data.highlights).slice(0, 6),
-    mentorLetter: String(data.mentorLetter || "").trim(),
     overallScore: clampScore(data.overallScore),
     scoreBreakdown: {
       communication: clampScore(scoreBreakdown.communication),
@@ -102,6 +101,18 @@ export function normalizeMentorReportData(raw) {
       confidence: clampScore(scoreBreakdown.confidence),
       structure: clampScore(scoreBreakdown.structure),
     },
+    stageFeedback: normalizeObjectList(data.stageFeedback, (item) => {
+      if (!item || typeof item !== "object") return null;
+      const stageLabel = String(item.stageLabel || "").trim();
+      if (!stageLabel) return null;
+      return {
+        stageLabel,
+        stageType: String(item.stageType || "").trim(),
+        summary: String(item.summary || "").trim(),
+        strengths: coerceStringArray(item.strengths).slice(0, 4),
+        improvements: coerceStringArray(item.improvements).slice(0, 4),
+      };
+    }),
     whatWentWell: normalizeObjectList(data.whatWentWell, (item) => {
       if (!item || typeof item !== "object") return null;
       const title = String(item.title || "").trim();

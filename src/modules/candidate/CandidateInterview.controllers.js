@@ -130,13 +130,23 @@ export const getCandidateInterviewDetail = async (req, res) => {
       return sendErrorRes(res, 404, null, "Interview not found");
     }
 
-    const session = await InterviewSession.findOne({
+    const sessions = await InterviewSession.find({
       interviewId: interview._id,
-    }).lean();
+    })
+      .sort({ stageOrder: 1 })
+      .lean();
 
     return sendSuccessRes(res, 200, "Interview detail fetched", {
       interview: formatInterviewListItem(interview),
-      messages: sessionToConversationMessages(session),
+      stages: sessions.map((session) => ({
+        stageOrder: session.stageOrder,
+        stageType: session.stageType,
+        status: session.status,
+        videoUrl: session.videoUrl || null,
+        aiAnalysis: session.aiAnalysis || null,
+        messages: sessionToConversationMessages(session),
+      })),
+      messages: sessions.flatMap((s) => sessionToConversationMessages(s)),
     });
   } catch (error) {
     return sendErrorRes(res, 500, error, "Failed to fetch interview detail");

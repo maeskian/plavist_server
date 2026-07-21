@@ -64,6 +64,26 @@ const interviewSessionSchema = new Schema(
       },
     ],
 
+    videoUrl: { type: String, default: null },
+
+    aiAnalysis: {
+      overallScore: { type: Number, min: 0, max: 100, default: null },
+      communicationScore: { type: Number, min: 0, max: 100, default: null },
+      technicalScore: { type: Number, min: 0, max: 100, default: null },
+      summary: { type: String, default: "" },
+      strengths: [String],
+      weaknesses: [String],
+      greenFlags: [String],
+      redFlags: [String],
+      recommendation: {
+        type: String,
+        enum: ["strong_yes", "yes", "neutral", "no", "strong_no", null],
+        default: null,
+      },
+      feedback: { type: String, default: "" },
+      analyzedAt: { type: Date, default: null },
+    },
+
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
   },

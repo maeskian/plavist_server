@@ -43,7 +43,7 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 app.get("/", (req, res) => {
-  res.send("Hello! I am Plavist Server");
+  res.send("Hello! I am Plavist Server version 3.0.0");
 });
 
 app.get("/api/health/storage", async (req, res) => {

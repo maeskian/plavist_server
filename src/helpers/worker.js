@@ -4,6 +4,7 @@ import { redisConnection } from "../config/Connection.js";
 import {
   processResumeAnalysis,
   processFinalAnalysis,
+  processStageAnalysis,
   processCandidateMentorAnalysis,
 } from "./jobProcessors.js";
 import * as mail from "../services/mail.service.js";
@@ -30,6 +31,10 @@ const resumeWorker = new Worker(
 const finalAnalysisWorker = new Worker(
   "ai-final-analysis",
   async (job) => {
+    if (job.name === "generate-stage-analysis") {
+      await processStageAnalysis({ sessionId: job.data.sessionId });
+      return;
+    }
     await processFinalAnalysis({ interviewId: job.data.interviewId });
   },
   defaultJobOptions,

@@ -177,11 +177,22 @@ const getApplicationReport = async (req, res) => {
     }).sort({ createdAt: -1 });
 
     let transcript = [];
+    let stages = [];
     if (interview) {
-      const session = await InterviewSession.findOne({
+      const sessions = await InterviewSession.find({
         interviewId: interview._id,
-      }).lean();
-      transcript = sessionToConversationMessages(session);
+      })
+        .sort({ stageOrder: 1 })
+        .lean();
+      stages = sessions.map((session) => ({
+        stageOrder: session.stageOrder,
+        stageType: session.stageType,
+        status: session.status,
+        videoUrl: session.videoUrl || null,
+        aiAnalysis: session.aiAnalysis || null,
+        transcript: sessionToConversationMessages(session),
+      }));
+      transcript = stages.flatMap((s) => s.transcript);
     }
 
     const trustAnalysis = await ApplicationAnalysis.findOne({
@@ -208,6 +219,7 @@ const getApplicationReport = async (req, res) => {
             weaknesses: interview.aiAnalysis?.weaknesses,
           }
         : null,
+      stages,
       transcript,
     });
   } catch (error) {
