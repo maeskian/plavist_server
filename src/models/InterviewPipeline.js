@@ -19,11 +19,12 @@ const pipelineStageSchema = new Schema(
     },
     label: { type: String, required: true }, // recruiter-facing name, editable
     durationMinutes: { type: Number, required: true, max: 15 },
+    // Which Interviewer persona runs this round (e.g. tech_verbal, code_review, hr_coding)
+    // Not required in schema so older pipelines still load; publish/update backfills it.
+    interviewerKey: { type: String, default: null },
     // Free-form, stage-specific config so new stage types never need a schema change:
     // verbal_round        -> { questionCountMin, questionCountMax }
     // code_review_round   -> { reviewCount }
-    // dsa_round           -> { problemCount, language }
-    // system_design_round -> { canvasEnabled }
     config: { type: Schema.Types.Mixed, default: {} },
   },
   { _id: true },

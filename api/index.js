@@ -2,13 +2,17 @@
 import app from "../src/app.js";
 import ConnectDB from "../src/config/ConnectDB.js";
 import seedSuperAdmin from "../src/utils/seedSuperAdmin.utils.js";
+import seedInterviewers from "../src/utils/seedInterviewers.utils.js";
+import syncInterviewSessionIndexes from "../src/utils/syncInterviewSessionIndexes.utils.js";
 
 let isConnected = false;
 
 async function ensureDbConnected() {
   if (!isConnected) {
     await ConnectDB();
+    await syncInterviewSessionIndexes();
     await seedSuperAdmin();
+    await seedInterviewers();
     isConnected = true;
   }
 }

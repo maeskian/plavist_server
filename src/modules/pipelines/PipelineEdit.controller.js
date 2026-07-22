@@ -1,9 +1,14 @@
 // Recruiter get / edit / publish InterviewPipeline.
 import InterviewPipeline from "../../models/InterviewPipeline.js";
+import Jobs from "../../models/Jobs.js";
 import {
   sendSuccessRes,
   sendErrorRes,
 } from "../../utils/sendResponse.utils.js";
+import {
+  defaultInterviewerKey,
+  INTERVIEWER_KEYS,
+} from "../../utils/seedInterviewers.utils.js";
 
 const STAGE_TYPES = ["verbal_round", "code_review_round"];
 
@@ -27,6 +32,18 @@ const normalizeStageConfig = (type, config = {}) => {
   return {};
 };
 
+const resolveInterviewerKey = (stage, jobType) => {
+  const key = String(stage?.interviewerKey || "").trim();
+  if (INTERVIEWER_KEYS.includes(key)) {
+    // code_review_round must use the code_review interviewer
+    if (stage.type === "code_review_round" && key !== "code_review") {
+      return "code_review";
+    }
+    return key;
+  }
+  return defaultInterviewerKey(stage.type, jobType);
+};
+
 const validateStages = (stages) => {
   if (!Array.isArray(stages)) return "stages must be an array";
   if (!stages.length) return "Add at least one stage";
@@ -41,13 +58,17 @@ const validateStages = (stages) => {
     if (!String(s.label || "").trim()) return `label required at index ${i}`;
     if (s.order !== i)
       return `order values must be sequential starting at 0 (expected ${i} at index ${i})`;
+    if (!INTERVIEWER_KEYS.includes(String(s.interviewerKey || "").trim()))
+      return `interviewerKey required/valid at index ${i}`;
   }
   return null;
 };
 
 export const getPipeline = async (req, res) => {
   try {
-    const pipeline = await InterviewPipeline.findOne({ jobId: req.params.jobId });
+    const pipeline = await InterviewPipeline.findOne({
+      jobId: req.params.jobId,
+    });
     if (!pipeline) return sendErrorRes(res, 404, null, "Pipeline not found");
     return sendSuccessRes(res, 200, "Pipeline fetched", { pipeline });
   } catch (error) {
@@ -59,18 +80,24 @@ export const getPipeline = async (req, res) => {
 export const updatePipeline = async (req, res) => {
   try {
     const { stages } = req.body;
-    const err = validateStages(stages);
-    if (err) return sendErrorRes(res, 400, null, err);
-
     const pipeline = await InterviewPipeline.findById(req.params.pipelineId);
     if (!pipeline) return sendErrorRes(res, 404, null, "Pipeline not found");
 
-    pipeline.stages = stages.map((s, i) => ({
+    const job = await Jobs.findById(pipeline.jobId).select("type");
+    const jobType = job?.type || "coding";
+
+    const normalized = (stages || []).map((s, i) => ({
       ...s,
       order: i,
-      label: String(s.label).trim(),
+      label: String(s.label || "").trim(),
       config: normalizeStageConfig(s.type, s.config),
+      interviewerKey: resolveInterviewerKey(s, jobType),
     }));
+
+    const err = validateStages(normalized);
+    if (err) return sendErrorRes(res, 400, null, err);
+
+    pipeline.stages = normalized;
     await pipeline.save();
 
     return sendSuccessRes(res, 200, "Pipeline updated", { pipeline });
@@ -87,15 +114,20 @@ export const publishPipeline = async (req, res) => {
     if (!pipeline.stages?.length)
       return sendErrorRes(res, 400, null, "Cannot publish an empty pipeline");
 
-    const err = validateStages(
-      pipeline.stages.map((s, i) => ({
-        order: i,
-        type: s.type,
-        label: s.label,
-        durationMinutes: s.durationMinutes,
-        config: s.config,
-      })),
-    );
+    const job = await Jobs.findById(pipeline.jobId).select("type");
+    const jobType = job?.type || "coding";
+
+    // Ensure every stage has a valid interviewerKey before publish
+    pipeline.stages = pipeline.stages.map((s, i) => ({
+      order: i,
+      type: s.type,
+      label: s.label,
+      durationMinutes: s.durationMinutes,
+      config: s.config,
+      interviewerKey: resolveInterviewerKey(s, jobType),
+    }));
+
+    const err = validateStages(pipeline.stages);
     if (err) return sendErrorRes(res, 400, null, err);
 
     pipeline.status = "published";
