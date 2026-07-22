@@ -13,7 +13,10 @@ import Company from "../models/Company.js";
 import {
   generateConversationAnalysis,
 } from "../services/AiInterviewConversation.js";
-import { handleJobInterviewDecision } from "../services/jobInterviewDecision.service.js";
+import {
+  handleJobInterviewDecision,
+  isJobInterviewPassed,
+} from "../services/jobInterviewDecision.service.js";
 import {
   generateCandidateMentorAnalysis,
   getMentorAnalysisPolicy,
@@ -22,8 +25,6 @@ import {
 import {
   GENERAL_PASS_SCORE,
   SKILL_PASS_TECH_SCORE,
-  JOB_PASS_SCORE,
-  JOB_PASS_RESUME_MATCH,
 } from "./mentorAnalysis.constants.js";
 import { emailQueue } from "./queues.js";
 import {
@@ -59,8 +60,8 @@ export async function deriveInterviewPassOutcome(interview) {
     resumeMatch = application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
   }
   const passed = interview.applicationId
-    ? overallScore >= JOB_PASS_SCORE && resumeMatch >= JOB_PASS_RESUME_MATCH
-    : overallScore >= JOB_PASS_SCORE;
+    ? isJobInterviewPassed(overallScore, resumeMatch)
+    : isJobInterviewPassed(overallScore, 0);
   return { passed, overallScore };
 }
 
@@ -330,6 +331,8 @@ export async function processStageAnalysis({ sessionId }) {
       weaknesses: analysisData.weaknesses || [],
       greenFlags: analysisData.greenFlags || [],
       redFlags: analysisData.redFlags || [],
+      followUpQuestions: analysisData.followUpQuestions || [],
+      needsHumanReview: analysisData.needsHumanReview || false,
       recommendation: analysisData.recommendation,
       feedback: analysisData.feedback || "",
       analyzedAt: new Date(),
@@ -401,6 +404,8 @@ export async function processFinalAnalysis({ interviewId }) {
       weaknesses: analysisData.weaknesses || [],
       greenFlags: analysisData.greenFlags || [],
       redFlags: analysisData.redFlags || [],
+      followUpQuestions: analysisData.followUpQuestions || [],
+      needsHumanReview: analysisData.needsHumanReview || false,
       recommendation: analysisData.recommendation,
       feedback: analysisData.feedback || "",
       analyzedAt: new Date(),
@@ -423,9 +428,9 @@ export async function processFinalAnalysis({ interviewId }) {
         : null;
       const resumeMatch =
         application?.aiResumeToJobAnalysis?.jobMatchScore ?? 0;
-      passed =
-        overallScore >= JOB_PASS_SCORE &&
-        (application ? resumeMatch >= JOB_PASS_RESUME_MATCH : true);
+      passed = analysisData.needsHumanReview
+        ? false
+        : isJobInterviewPassed(overallScore, resumeMatch);
 
       if (application) {
         await Application.findByIdAndUpdate(interview.applicationId, {
@@ -437,6 +442,9 @@ export async function processFinalAnalysis({ interviewId }) {
             "aiFinalInterviewAnalysis.strengths": analysisData.strengths || [],
             "aiFinalInterviewAnalysis.weaknesses":
               analysisData.weaknesses || [],
+            "aiFinalInterviewAnalysis.greenFlags":
+              analysisData.greenFlags || [],
+            "aiFinalInterviewAnalysis.redFlags": analysisData.redFlags || [],
             "aiFinalInterviewAnalysis.analyzedAt": new Date(),
             "aiFinalInterviewAnalysis.recommendation":
               analysisData.recommendation,
@@ -448,6 +456,7 @@ export async function processFinalAnalysis({ interviewId }) {
           interviewId: interview._id,
           overallScore,
           summary: analysisData.summary,
+          needsHumanReview: analysisData.needsHumanReview || false,
         });
       }
     }

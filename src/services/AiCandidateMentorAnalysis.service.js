@@ -13,11 +13,19 @@ const INTERVIEW_TYPE_LABELS = {
   verbal: "Verbal Interview",
 };
 
+const messageText = (m) => {
+  const text = m.content ?? m.text;
+  if (!String(text ?? "").trim()) {
+    throw new Error("Transcript message missing text content");
+  }
+  return String(text);
+};
+
 const buildTranscript = (messages) =>
   messages
     .map((m) => {
       const label = m.role === "ai" ? "Interviewer" : "Candidate";
-      return `${label}: ${m.content}`;
+      return `${label}: ${messageText(m)}`;
     })
     .join("\n\n");
 
@@ -115,8 +123,35 @@ export const generateCandidateMentorAnalysis = async ({
     ? String(settings.customPrompt).trim()
     : "";
 
+  const formatEvidenceList = (items) => {
+    if (!Array.isArray(items) || !items.length) return "";
+    return items
+      .map((item) => {
+        if (typeof item === "string") return `- ${item}`;
+        const point = item?.point || "";
+        const evidence = item?.evidence || "";
+        if (!point) return null;
+        return evidence
+          ? `- ${point} (evidence: ${evidence})`
+          : `- ${point}`;
+      })
+      .filter(Boolean)
+      .join("\n");
+  };
+
+  const strengthsGrounding = formatEvidenceList(
+    interviewOverallAnalysis?.strengths,
+  );
+  const weaknessesGrounding = formatEvidenceList(
+    interviewOverallAnalysis?.weaknesses,
+  );
+
   const scoreHint = interviewOverallAnalysis
-    ? `Reference recruiter overall analysis scores — overall: ${interviewOverallAnalysis.overallScore ?? "n/a"}, communication: ${interviewOverallAnalysis.communicationScore ?? "n/a"}, technical: ${interviewOverallAnalysis.technicalScore ?? "n/a"}. Align mentor scores with actual performance; never default to 0.`
+    ? `Reference recruiter overall analysis scores — overall: ${interviewOverallAnalysis.overallScore ?? "n/a"}, communication: ${interviewOverallAnalysis.communicationScore ?? "n/a"}, technical: ${interviewOverallAnalysis.technicalScore ?? "n/a"}. Align mentor scores with actual performance; never default to 0.
+Ground whatWentWell in these recruiter strengths (use their evidence as exampleFromInterview):
+${strengthsGrounding || "(none)"}
+Ground areasToImprove in these recruiter weaknesses (use their evidence as exampleFromInterview):
+${weaknessesGrounding || "(none)"}`
     : "Score based on transcript quality. Never default scores to 0 unless the candidate truly answered nothing.";
 
   const prompt = `You are an elite interview coach. Write a SHORT, crisp mentor report — not a hiring decision.
@@ -141,8 +176,8 @@ Rules:
 - executiveSummary: max 2 sentences
 - highlights: exactly 3 short bullets
 - stageFeedback: one entry per round listed above
-- whatWentWell: 2 items max, short
-- areasToImprove: 2-3 items max, short
+- whatWentWell: 2 items max, short — reference specific transcript moments from the recruiter strengths evidence above
+- areasToImprove: 2-3 items max, short — reference specific transcript moments from the recruiter weaknesses evidence above
 - actionPlan: 2-3 tasks
 - learningResources: 3-4 real free https URLs for their gaps
 - practicePrompts: 2-3 prompts
@@ -300,9 +335,24 @@ function ensureMinimumMentorContent(
       : ["HTML", "CSS", "JavaScript", "React"];
 
   const aiQuestions = (messages || [])
-    .filter((m) => m.role === "ai" && m.content)
-    .map((m) => String(m.content).trim())
+    .filter((m) => m.role === "ai" && (m.content ?? m.text))
+    .map((m) => String(m.content ?? m.text).trim())
     .filter(Boolean);
+
+  const toEvidence = (item) => {
+    if (typeof item === "string") return { point: item, evidence: "" };
+    return {
+      point: String(item?.point || "").trim(),
+      evidence: String(item?.evidence || "").trim(),
+    };
+  };
+
+  const analysisStrengths = Array.isArray(interviewOverallAnalysis?.strengths)
+    ? interviewOverallAnalysis.strengths.map(toEvidence).filter((s) => s.point)
+    : [];
+  const analysisWeaknesses = Array.isArray(interviewOverallAnalysis?.weaknesses)
+    ? interviewOverallAnalysis.weaknesses.map(toEvidence).filter((w) => w.point)
+    : [];
 
   const next = { ...report };
 
@@ -326,24 +376,45 @@ function ensureMinimumMentorContent(
     }));
   }
   if (!next.whatWentWell?.length) {
-    next.whatWentWell = [
-      {
-        title: "Completed the interview",
-        detail: "Showing up and answering gives a clear baseline to improve from.",
-      },
-    ];
+    next.whatWentWell = analysisStrengths.length
+      ? analysisStrengths.slice(0, 2).map((s) => ({
+          title: s.point,
+          detail: s.evidence || "This stood out positively in your interview.",
+          exampleFromInterview: s.evidence || undefined,
+        }))
+      : [
+          {
+            title: "Completed the interview",
+            detail:
+              "Showing up and answering gives a clear baseline to improve from.",
+          },
+        ];
   }
   if (!next.areasToImprove?.length) {
-    next.areasToImprove = skillList.slice(0, 2).map((skill) => ({
-      title: `Strengthen ${skill}`,
-      detail: `Explain ${skill} with a definition and one tiny example.`,
-    }));
+    next.areasToImprove = analysisWeaknesses.length
+      ? analysisWeaknesses.slice(0, 3).map((w) => ({
+          title: w.point,
+          detail: w.evidence
+            ? `In the interview: ${w.evidence}`
+            : `Focus on clarifying ${w.point} with a concrete example.`,
+          exampleFromInterview: w.evidence || undefined,
+          impact: "Improving this will raise your next interview score.",
+        }))
+      : skillList.slice(0, 2).map((skill) => ({
+          title: `Strengthen ${skill}`,
+          detail: `Explain ${skill} with a definition and one tiny example.`,
+        }));
   }
   if (!next.actionPlan?.length) {
+    const firstGap = analysisWeaknesses[0];
     next.actionPlan = [
       {
         priority: "high",
-        task: `Build a 1-page ${skillList[0]} cheat sheet and practice aloud`,
+        task: firstGap?.evidence
+          ? `Rehearse a clearer answer for: ${firstGap.point} — revisit the moment when ${firstGap.evidence}`
+          : firstGap?.point
+            ? `Practice explaining: ${firstGap.point}`
+            : `Build a short practice answer for ${skillList[0]} and say it aloud`,
         timeframe: "This week",
       },
       {

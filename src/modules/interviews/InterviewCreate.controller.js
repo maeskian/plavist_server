@@ -69,14 +69,25 @@ export const scheduleInterview = async (applicationId, options = {}) => {
   });
 
   const first = stagesSnapshot[0];
-  await InterviewSession.create({
-    interviewId: interview._id,
-    stageOrder: 0,
-    stageType: first.type,
-    stageConfig: first.config || {},
-    durationMinutes: first.durationMinutes,
-    status: "pending",
-  });
+  // Upsert so a retry / race never hits duplicate key on (interviewId, stageOrder)
+  await InterviewSession.findOneAndUpdate(
+    { interviewId: interview._id, stageOrder: 0 },
+    {
+      $setOnInsert: {
+        interviewId: interview._id,
+        stageOrder: 0,
+        stageType: first.type,
+        stageConfig: first.config || {},
+        durationMinutes: first.durationMinutes,
+        status: "pending",
+        codeReviewsRemaining:
+          first.type === "code_review_round"
+            ? (first.config?.reviewCount ?? 2)
+            : 0,
+      },
+    },
+    { upsert: true },
+  );
 
   const interviewUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/interview/${interview.token}`;
   try {

@@ -57,6 +57,7 @@ const applicationSchema = new Schema(
         "ai_rejected",
         "interview_scheduled",
         "interview_complete",
+        "pending_human_review",
         "accepted",
         "rejected",
       ],
@@ -101,10 +102,10 @@ const applicationSchema = new Schema(
     aiFinalInterviewAnalysis: {
       matchScore: Number,
       summary: String,
-      strengths: [String],
-      weaknesses: [String],
-      greenFlags: [String],
-      redFlags: [String],
+      strengths: [{ point: String, evidence: String }],
+      weaknesses: [{ point: String, evidence: String }],
+      greenFlags: [{ point: String, evidence: String }],
+      redFlags: [{ point: String, evidence: String }],
       analyzedAt: Date,
       aiRejectionReason: {
         type: String,
