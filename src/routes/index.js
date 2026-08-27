@@ -16,6 +16,7 @@ import dashboardRoutes from "../modules/dashboard/Dashboard.routes.js";
 import feedbackRoutes from "../modules/feedback/Feedback.routes.js";
 import pipelineRoutes from "../modules/pipelines/Pipeline.routes.js";
 import interviewsRoutes from "../modules/interviews/Interviews.routes.js";
+import waitlistRoutes from "../modules/waitlist/Waitlist.routes.js";
 
 const router = express.Router();
 
@@ -35,5 +36,6 @@ router.use("/payments", paymentsRoutes);
 router.use("/storage", storageRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/feedback", feedbackRoutes);
+router.use("/waitlist", waitlistRoutes);
 
 export default router;

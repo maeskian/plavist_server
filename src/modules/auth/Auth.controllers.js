@@ -14,8 +14,25 @@ import { sendOtpEmail as _sendOtpEmail } from "../../services/mail.service.js";
 import Candidate from "../../models/Candidate.js";
 import { sanitizeUser } from "../../utils/sanitizeUser.utils.js";
 import PreUser, { PREUSER_TTL_SECONDS } from "../../models/Pre-User.js";
+import Config from "../../models/Config.js";
 
 const OTP_TTL_MS = PREUSER_TTL_SECONDS * 1000;
+
+// Waitlist gate: env WAITLIST_ACTIVE wins; otherwise DB key; default true for launch.
+const parseEnvBool = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const normalized = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return null;
+};
+
+const isWaitlistActive = async () => {
+  const fromEnv = parseEnvBool(process.env.WAITLIST_ACTIVE);
+  if (fromEnv !== null) return fromEnv;
+  const doc = await Config.findOne({ key: "waitlist_active" });
+  return doc ? Boolean(doc.value) : true;
+};
 
 const sendOtpEmail = async (email, otp, name = "") => {
   try {
@@ -30,6 +47,15 @@ const sendOtpEmail = async (email, otp, name = "") => {
 
 const register = async (req, res) => {
   try {
+    if (await isWaitlistActive()) {
+      return sendErrorRes(
+        res,
+        403,
+        null,
+        "Registration is currently closed. Join the waitlist for early access.",
+      );
+    }
+
     const { name, email, password, role = "candidate" } = req.body;
     if (!name || !email || !password) {
       return sendValidationRes(
