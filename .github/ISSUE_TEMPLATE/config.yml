@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: mailto:hello@plavist.com
+    about: Report vulnerabilities privately — do not file a public issue.
+  - name: Product docs
+    url: https://plavist.com/docs
+    about: Purpose, setup, and contribution guide on the website.
